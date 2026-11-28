@@ -48,6 +48,7 @@ LEAGUE_TABLES = {
     "fills",
     "rationales",
     "agent_cycles",
+    "impact_events",
     "equity_snapshots",
     "achievements",
     "user_achievements",

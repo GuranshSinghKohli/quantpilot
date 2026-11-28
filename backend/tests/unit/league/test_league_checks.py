@@ -324,7 +324,7 @@ def test_allowed_edges_and_column_defaults(league_conn) -> None:
     row = league_conn.execute(
         text(
             """
-            SELECT finished_at, tokens_in, tokens_out, cost_usd, latency_ms,
+            SELECT finished_at, tokens_in, tokens_out, cost_usd, cost_status, latency_ms,
                    proposals_made, proposals_rejected, proposals_dropped,
                    rejection_reasons, drop_reasons
             FROM league.agent_cycles WHERE id = :id
@@ -335,7 +335,8 @@ def test_allowed_edges_and_column_defaults(league_conn) -> None:
     assert row.finished_at is None
     assert row.tokens_in == 0
     assert row.tokens_out == 0
-    assert row.cost_usd == 0
+    assert row.cost_usd is None
+    assert row.cost_status == "unknown"
     assert row.latency_ms is None
     assert row.proposals_made == 0
     assert row.proposals_rejected == 0

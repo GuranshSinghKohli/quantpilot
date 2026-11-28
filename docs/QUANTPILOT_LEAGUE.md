@@ -45,7 +45,7 @@ QuantPilot League extends the existing research desk (Kafka + PySpark news pipel
 - A grounded trade shows the news ids and the graph path (for example TSMC —SUPPLIES→ NVIDIA —COMPETES_WITH→ AMD) as a 3D graph. An ungrounded trade shows the news ids and is marked `grounding=false`.
 - The Evaluation Lab (section 11) runs the same configs over one historical window and stores the comparison. The main experiment is grounded versus ungrounded, same model and same style.
 
-The roster is not the full cartesian product of every style, risk level, and model. That would spend the token budget on combinations the experiment does not need. The roster is a checked-in file, `config/arena_roster.csv`, with columns `name,style,risk_level,llm_model,grounding_enabled,interests`. Each grounded row has an ungrounded twin: the same style, risk level, model, and interests, with `grounding_enabled=false`. The first rows are chosen at the start of Week 2. They have to fit `AGENT_DAILY_TOKEN_BUDGET` and `MARKET_REQUESTS_PER_MINUTE`. The model string is the provider's model id. This spec does not pick one.
+The roster is not the full cartesian product of every style, risk level, and model. That would spend the token budget on combinations the experiment does not need. The roster is a checked-in file, `config/arena_roster.csv`, with columns `name,style,risk_level,llm_model,grounding_enabled,interests`. Each grounded row has an ungrounded twin: the same style, risk level, model, and interests, with `grounding_enabled=false`. The checked-in file has 12 rows: `openai/gpt-4o-mini` and `meta-llama/llama-3.3-70b-instruct`, grounding on and off, and the styles `news_driven`, `momentum`, and `contrarian`. Risk is `balanced` on every row. `value_tilt` and `gpt-4.1-mini` are not in this file. Both models have late-2023 cutoffs, so the open-weight versus frontier comparison is on the same knowledge window. Interests are the same on every row: all 15 theme ids in section 8.2. Those themes name 182 of the 521 universe tickers (34.9%). The other names have no theme. A 2-hop walk on GICS `COMPETES_WITH` stays inside those sub-industries and reaches 196 names (37.6%). The rows have to fit `AGENT_DAILY_TOKEN_BUDGET` and `MARKET_REQUESTS_PER_MINUTE`.
 
 `style` is `news_driven`, `momentum`, `value_tilt`, or `contrarian` (section 8.5). `risk_level` is `conservative`, `balanced`, or `aggressive` (section 9). `grounding_enabled=true` means the cycle loads the Neo4j subgraph and a rationale is stored only when the graph path validates. `grounding_enabled=false` means news only. The graph-path requirement is off. The rationale is stored with `grounding=false`.
 
@@ -246,12 +246,12 @@ Sources
 | `market.bars` | ticker | `{ticker, t, o, h, l, c, v}` (1-min bar) | marketdata → simulator, enrichment |
 | `news.raw` | news_id | `{id, source, url, title, body, published_at}` | news-ingest → enrichment |
 | `news.enriched` | news_id | `{id, tickers[], themes[], sentiment, published_at}` | enrichment → agent-worker |
-| `events.impact` | event_id | `{event_id, news_id, root_ticker, impact_score, affected:[{ticker, path_id, hops}]}` | enrichment → scheduler |
+| `events.impact` | event_id | `{event_id, news_id, root_ticker, impact_score, affected:[{ticker, path_id, hops}]}` | league scorer → scheduler |
 | `agent.cycle` | agent_id | `{agent_id, cycle_id, trigger: "scheduled"\|"event", event_id?}` | scheduler → agent-worker |
 | `orders.proposed` | portfolio_id | `{order_id, portfolio_id, ticker, side, notional_usd, source: "agent", rationale_id}` | agent-worker → simulator |
 | `orders.filled` | portfolio_id | `{order_id, fill_price, qty, filled_at}` | simulator → api (WebSocket fan-out) |
 
-Keying by `portfolio_id` keeps all orders for one portfolio in order on one partition.
+Keying by `portfolio_id` keeps all orders for one portfolio in order on one partition. The `events.impact` key is the UUID5 of the news id (`backend/app/league/impact.py`). A retry sends that same key and the same body. A consumer dedupes on `event_id`.
 
 ## 6. Data model (PostgreSQL)
 
@@ -330,12 +330,21 @@ league.rationales       (id UUID PK, cycle_id UUID NULL, summary TEXT, confidenc
 league.agent_cycles     (id UUID PK, agent_id FK, trigger TEXT, event_id TEXT NULL,
                          started_at, finished_at TIMESTAMPTZ NULL, status TEXT,
                          tokens_in INT DEFAULT 0, tokens_out INT DEFAULT 0,
-                         cost_usd NUMERIC(8,4) DEFAULT 0,
+                         cost_usd NUMERIC(8,4) NULL,
+                         cost_status TEXT NOT NULL DEFAULT 'unknown'
+                            CHECK (cost_status IN ('reported', 'priced', 'unknown')),
+                         CHECK ((cost_status = 'unknown' AND cost_usd IS NULL)
+                            OR (cost_status IN ('reported', 'priced') AND cost_usd IS NOT NULL)),
+                         CHECK (cost_usd IS NULL OR cost_usd >= 0),
                          latency_ms INT NULL,
                          proposals_made INT DEFAULT 0, proposals_rejected INT DEFAULT 0,
                          proposals_dropped INT DEFAULT 0,
                          rejection_reasons JSONB DEFAULT '[]', drop_reasons JSONB DEFAULT '[]',
                          error TEXT NULL)
+league.impact_events    (id UUID PK, news_article_id TEXT UNIQUE,
+                         root_ticker TEXT, score NUMERIC(4,3) CHECK (score >= 0 AND score <= 1),
+                         affected JSONB, published_at TIMESTAMPTZ, created_at TIMESTAMPTZ,
+                         kafka_published BOOLEAN NOT NULL DEFAULT false)
 league.equity_snapshots (portfolio_id FK, t TIMESTAMPTZ,
                          equity NUMERIC(14,4) CHECK (equity >= 0),
                          cash NUMERIC(14,4) CHECK (cash >= 0),
@@ -361,7 +370,9 @@ A non-system rationale must have at least one news id, and none of those ids may
 
 `ck_rationales_graph_or_system` is `system OR grounding = false OR jsonb_array_length(graph_path) > 0`. `grounding` defaults to true, so a row that omits the flag still needs a non-empty path when `system` is false. A stop-loss (`system=true`) may have an empty path. An ungrounded rationale (`grounding=false`) may have an empty path. Checking each edge against Neo4j stays in application code (week 2), and only when `grounding` is true. `validated = true` on an agent rationale is also an application rule. The UI labels system trades "Auto stop-loss" and does not draw a graph for them.
 
-`agent_cycles.finished_at` is nullable while the cycle is running. `tokens_in`, `tokens_out`, `proposals_made`, `proposals_rejected`, and `proposals_dropped` default to 0. `cost_usd` defaults to 0. `latency_ms` is null until the cycle finishes. `rejection_reasons` and `drop_reasons` default to `'[]'`. The text arrays `interests`, `excluded_tickers`, `excluded_sectors`, and `news_ids` default to `'{}'`. `agents.llm_model` defaults to `'unconfigured'`. `agents.grounding_enabled` defaults to true.
+`agent_cycles.finished_at` is nullable while the cycle is running. `tokens_in`, `tokens_out`, `proposals_made`, `proposals_rejected`, and `proposals_dropped` default to 0. `cost_status` defaults to `unknown`, and `cost_usd` is null for that status. A reported or priced cost stores the amount, including a measured 0. `latency_ms` is null until the cycle finishes. `rejection_reasons` and `drop_reasons` default to `'[]'`. The text arrays `interests`, `excluded_tickers`, `excluded_sectors`, and `news_ids` default to `'{}'`. `agents.llm_model` defaults to `'unconfigured'`. `agents.grounding_enabled` defaults to true.
+
+`league.impact_events` is migration 0002. `news_article_id` is the text id of the article. It is not a foreign key into `public`. `id` is the UUID5 of that news id, and it is the Kafka key. `affected` is a JSON array of `{ticker, path_id, hops, edge_ids}`. The wire message drops `edge_ids`. `created_at` is passed in by the caller. `kafka_published` is a send marker, not the idempotency guarantee. Revision 0001 rows whose `cost_usd` was the default 0 become `unknown` and null on upgrade, because that 0 was not a measured cost. A non-zero 0001 amount is kept and marked `priced`. Downgrade writes 0 back into a null cost, because 0001 cannot store the distinction.
 
 `league.bars` is the durable 1-minute bar store. The marketdata poller upserts each fetched bar with `ON CONFLICT (ticker, t) DO NOTHING`. The repository reads this table for fills (section 7.4). Redis does not store the bar history. `league.bars.v` is `NUMERIC(20,6)`, the same width as `public.market_bars.volume` after migration 0013. Massive sends `v` as a fractional number. The column keeps that fraction. A bar is not dropped because its volume is not a whole share.
 
@@ -542,14 +553,18 @@ Every relationship should carry `valid_from` (when it was first known) so a back
 
 A news edge is usable on a path only when its status is `supported`. One cue article is a `relationship_candidates` row at confidence 0.55 and does not support the edge. Two independent articles, or one article whose confidence is already at least 0.85, promote it. Supported news degree is capped at 8 neighbors per company; GICS degree is not part of that cap. The cue has to be a whole-word pattern that names both companies in the same sentence (`Alpha supplies Beta`, `NVIDIA is a customer of TSMC`). Publisher boilerplate such as `Investing.com` and the word `investors` is ignored. A 240-character stored excerpt can cut off a true sentence. That misses an edge. It does not invent one. The 2026-11-28 re-extract of the tickers already fetched is complete under these stricter rules, because a sentence the new rules accept was also a sentence the old substring rules accepted. Edges that fail the new rules stay `retracted`. The gitignored cache `.cache/news_edges.json` stores each newly fetched article's title, summary, `published_at`, and tickers so a later rule change does not refetch. That cache is never committed.
 
-### 8.3 Impact events (enrichment extension)
+### 8.3 Impact events
 
-For each enriched news item the PySpark job:
+The scorer is `backend/app/league/impact.py`. It is plain Python. It does not call an LLM, and it does not read a price or a return. The PySpark job in the target stack is not built. Postgres stores the event for a backtest. Kafka `events.impact` is the live copy. Themes are not an input.
 
-1. Links mentioned tickers → `root_ticker` (highest-salience mention).
-2. Scores impact (0–1) from: source weight, sentiment magnitude, whether the root is large-cap, novelty (not a duplicate within 24 h).
-3. Expands up to 3 hops in Neo4j from the root along `SUPPLIES`, `CUSTOMER_OF`, `COMPETES_WITH`, `PARTNERED_WITH`, `INVESTED_IN`, storing each path with an ID.
-4. Publishes `events.impact`.
+For each article:
+
+1. The root is the universe symbol with the most whole-word hits in the title and summary. A one-letter symbol counts only as `$X` or `(X)`, so the word "A" is not Agilent. A longer symbol must appear in uppercase. A universe ticker that is on the article's ticker list and has no text hit counts as one hit. Ties break by ticker-list order, then alphabetical. No universe ticker means no event.
+2. The score is publication-time importance, quantized to three decimals: `0.45 * salience + 0.35 * publisher + 0.20 * keyword`. Salience is 1 when the root is the only universe ticker, otherwise the root's hits divided by the sum of hits. Publisher weights are `config/publisher_weights.csv`: Reuters, Bloomberg, Dow Jones, the Wall Street Journal, and the Financial Times are 1.0; CNBC and Barron's are 0.8. An empty publisher is 0.2. Any other name is 0.4. Keyword is 1 when `config/impact_keywords.csv` matches a whole word (`earnings`, `guidance`, `acquisition`, `fda`, `bankruptcy`, `downgrade`, `upgrade`). `software upgrade` and `app upgrade` do not match `upgrade`. A miss is 0. Novelty is a gate: a different stored event for the same root in the previous 24 hours, including one exactly 24 hours earlier, is not stored. The same `news_article_id` is one row.
+3. Affected names walk up to 3 hops on supported `SUPPLIES`, `CUSTOMER_OF`, `COMPETES_WITH`, `PARTNERED_WITH`, and `INVESTED_IN` edges whose `valid_from` is present and `<= published_at`. Retracted, asserted, and undated edges are out. The root is hop 0. The shortest path wins. A tie keeps the smaller edge-id path. `path_id` is the last edge's relationship id. The list is capped at 50. On the graph that exists today the only edges that qualify are GICS `COMPETES_WITH` dated 2018-09-28.
+4. The row is inserted, then published. The body is `{event_id, news_id, root_ticker, impact_score, affected:[{ticker, path_id, hops}]}`. `impact_score` is the three-decimal string. If the publish is acknowledged and the `kafka_published` update does not land, a retry sends the same key and the same body.
+
+`EVENT_IMPACT_THRESHOLD` stays 0.7. A dry run on 2026-11-28 read `quantpilot` and wrote nothing. `public.news_articles` had 0 rows. 6,768 news `sources` rows span 2026-05-29 through 2026-11-28, with no summary and no ticker list. 912 titles contained a universe symbol. Their scores sit at 0.590 (no shock word) or 0.790 (shock word); every publisher in that store falls through to weight 0.4, so nothing reaches 0.800. After the 24-hour gate, thresholds 0.6 and 0.7 both keep 128 events (0.70 per day, busiest day 12). Threshold 0.5 keeps 682 (busiest day 20). Threshold 0.8 keeps none. Twelve on the busiest day is above the per-agent cap of 3, and this store cannot separate 0.6 from 0.7. Recalibrate in Week 3 when articles carry summaries, ticker lists, and a wider publisher mix.
 
 ### 8.4 LangGraph decision graph
 
@@ -638,7 +653,7 @@ A proposal that fails after the retry is dropped and logged (`agent_cycles.error
 - The call is `LeagueLLMClient.generate_structured` in `backend/app/league/llm.py`. It returns parsed JSON, tokens in, tokens out, cost, latency, and the provider that served the call. Temperature is 0.2. `max_tokens` comes from `config/llm_prices.csv` (1024 on every current candidate row). A model with no row uses that same 1024 default.
 - The roster column is the model id, and the id picks the provider. `openai/gpt-4o-mini` and any other `provider/model` slug go to OpenRouter (`OPENROUTER_API_KEY`). `openai:gpt-4o-mini` goes to OpenAI directly (`OPENAI_API_KEY`). `ollama:llama3.1` goes to a local Ollama (`OLLAMA_BASE_URL`, default `http://127.0.0.1:11434`). `require_configured_model` still refuses `'unconfigured'` and a blank id. A bare id with no slash and no prefix is refused. Keys are read from the environment and are not logged.
 - `config/llm_prices.csv` lists candidate models. It is not the roster, and the client has no default model. Each row has the pinned-endpoint price per million tokens, `training_cutoff` with its source, `max_tokens`, `provider_order`, `allow_fallbacks=false`, and `quantizations` when the pinned endpoint publishes one. OpenRouter requests send that pin. A response whose provider is not the first pin is still returned, and it is logged as a warning. The call records the provider the response names.
-- Cost is `reported` when the provider returns `usage.cost` (OpenRouter does), `priced` from the row when it does not, and `unknown` when neither exists. Unknown is that word in the log. It is not stored as 0. `agent_cycles.cost_usd` cannot store a word; the cycle writer is a later step and must keep the status.
+- Cost is `reported` when the provider returns `usage.cost` (OpenRouter does), `priced` from the row when it does not, and `unknown` when neither exists. Unknown is that word in the log. It is not stored as 0. Migration 0002 stores the status on `agent_cycles.cost_status`, and `cost_usd` is null when the status is `unknown`. The cycle writer is a later step and writes the pair.
 - Per-agent daily token budget (`AGENT_DAILY_TOKEN_BUDGET`, default 60k). The check is `tokens_used >= budget` before the call, so the agent holds at the cap. One call that already started can still finish, and its output is capped by `max_tokens`. The client does not add up the day itself. The cycle passes the tokens already used. 429 and 5xx retry with backoff. A timeout raises `error_type=timeout`. Malformed JSON raises `error_type=malformed` and is not retried inside the client. The cycle retries that once, then gives up.
 - A span is written when LangSmith or OpenTelemetry is configured, with `cycle_id` and `agent_id`. With neither configured, the span is a no-op. The prompt on the span is scrubbed of the API key.
 - Every cycle logs tokens, cost, latency, proposals made, proposals rejected by validation (with reasons), and proposals dropped by risk (with reasons). Section 17. Those columns are on `agent_cycles` in migration 0001.
@@ -745,6 +760,7 @@ The same page states the section 7.1 survivorship caveat. The universe is today'
 Findings recorded before the lab exists:
 
 - 2026-11-28, step 2.0f. Substring cues produced 9,782 spurious news edges out of 9,783. Those edges are `retracted`. Two excerpts survived as pending `PARTNERED_WITH` candidates and are not paths. The arena graph for Week 2 paths is the GICS `COMPETES_WITH` graph only (2,274 supported edges, 473 of 521 tickers). News extraction is paused. The same loose cues are still in `backend/app/graph/candidates.py`; that fix is on the research branch (`docs/KNOWN_ISSUES.md`).
+- 2026-11-28, step 2.2 dry run. No writes. `public.news_articles` has 0 rows, so the scorer saw title and publisher only. 6,768 news sources, 184 days, 912 titles with a universe symbol. Percentiles of those 912 scores: p10 0.365, p25 0.590, p50 0.590, p75 0.590, p90 0.790, p99 0.790, max 0.790. Events per day after the novelty gate: 3.71 at 0.5 (busiest day 20), 0.70 at 0.6 and at 0.7 (busiest day 12), 0 at 0.8. The threshold stays 0.7. Week 3 recalibrates on a backfill that has summaries, ticker lists, and more than one publisher weight.
 
 Results live in a later migration, not in 0001: `league.evaluation_runs` and `league.evaluation_results`. The run row stores the seed, the roster hash, the window, and the model cutoff note. The result row stores one config's metrics. Those tables are Week 3. Adding them now would change the table set the migration test asserts.
 

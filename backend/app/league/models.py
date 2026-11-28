@@ -21,6 +21,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     MetaData,
     Numeric,
@@ -287,6 +288,21 @@ class Rationale(LeagueBase):
 
 class AgentCycle(LeagueBase):
     __tablename__ = "agent_cycles"
+    __table_args__ = (
+        CheckConstraint(
+            "cost_status IN ('reported', 'priced', 'unknown')",
+            name="ck_agent_cycles_cost_status",
+        ),
+        CheckConstraint(
+            "(cost_status = 'unknown' AND cost_usd IS NULL)"
+            " OR (cost_status IN ('reported', 'priced') AND cost_usd IS NOT NULL)",
+            name="ck_agent_cycles_cost_known",
+        ),
+        CheckConstraint(
+            "cost_usd IS NULL OR cost_usd >= 0",
+            name="ck_agent_cycles_cost_nonnegative",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     agent_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("agents.id"), nullable=False)
@@ -297,7 +313,10 @@ class AgentCycle(LeagueBase):
     status: Mapped[str] = mapped_column(Text, nullable=False)
     tokens_in: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     tokens_out: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
-    cost_usd: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False, server_default="0")
+    cost_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 4), nullable=True)
+    cost_status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="unknown", server_default=text("'unknown'")
+    )
     latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     proposals_made: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     proposals_rejected: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
@@ -309,6 +328,43 @@ class AgentCycle(LeagueBase):
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class ImpactEvent(LeagueBase):
+    """One publication-time impact row. `id` is UUID5 of `news_article_id`."""
+
+    __tablename__ = "impact_events"
+    __table_args__ = (
+        UniqueConstraint("news_article_id", name="uq_impact_events_news_article_id"),
+        CheckConstraint(
+            "char_length(news_article_id) > 0",
+            name="ck_impact_events_news_article_id_present",
+        ),
+        CheckConstraint(
+            "char_length(root_ticker) > 0",
+            name="ck_impact_events_root_ticker_present",
+        ),
+        CheckConstraint(
+            "score >= 0 AND score <= 1",
+            name="ck_impact_events_score",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(affected) = 'array'",
+            name="ck_impact_events_affected_array",
+        ),
+        Index("ix_impact_events_root_published", "root_ticker", "published_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    news_article_id: Mapped[str] = mapped_column(Text, nullable=False)
+    root_ticker: Mapped[str] = mapped_column(Text, nullable=False)
+    score: Mapped[Decimal] = mapped_column(Numeric(4, 3), nullable=False)
+    affected: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    kafka_published: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
 
 
 class EquitySnapshot(LeagueBase):
