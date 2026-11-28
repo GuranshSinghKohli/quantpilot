@@ -1,0 +1,598 @@
+"""Provider-agnostic structured call for the arena.
+
+OpenRouter is the roster path: one key, and the model id is the slug.
+`openai:` is OpenAI directly. `ollama:` is a local server. `unconfigured`
+is refused. Tests pass a fake transport. The live smoke test is opt-in.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any, Callable, Optional, Type
+
+from pydantic import BaseModel, ValidationError
+
+from app.league.arena import require_configured_model
+from app.league.config import LeagueSettings
+from app.league.llm_prices import (
+    DEFAULT_MAX_TOKENS,
+    PriceCatalog,
+    load_price_catalog,
+    price_call,
+    resolve_cost,
+)
+from app.observability.logger import get_logger, log_event
+from app.security.secrets import redact_value
+
+logger = get_logger("league.llm")
+
+TEMPERATURE = 0.2
+TRANSPORT_RETRIES = 2
+TIMEOUT_SECONDS = 30.0
+_OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+_OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+
+
+class LeagueLLMError(RuntimeError):
+    """The provider failed, or the response was not the requested JSON."""
+
+    def __init__(self, message: str, *, retryable: bool = False, error_type: str = "provider"):
+        super().__init__(message)
+        self.retryable = retryable
+        self.error_type = error_type
+
+
+class BudgetHold(Exception):
+    """The agent is at its daily token budget. The cycle holds."""
+
+    def __init__(self, agent_id: str, tokens_used: int, budget: int) -> None:
+        self.agent_id = agent_id
+        self.tokens_used = tokens_used
+        self.budget = budget
+        super().__init__(
+            f"agent {agent_id} holds: {tokens_used} tokens used, budget {budget}"
+        )
+
+
+@dataclass(frozen=True)
+class Outbound:
+    url: str
+    headers: dict[str, str]
+    body: dict[str, Any]
+    timeout: float
+
+
+@dataclass(frozen=True)
+class HTTPResult:
+    status: int
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class LeagueLLMResult:
+    data: BaseModel
+    model: str
+    model_version: str
+    tokens_in: int
+    tokens_out: int
+    cost_usd: Decimal | None
+    cost_status: str
+    latency_ms: int
+    retries: int
+    served_provider: str
+    max_tokens: int
+
+
+Transport = Callable[[Outbound], HTTPResult]
+
+
+class _NoOpTracer:
+    def span(self, attributes: dict[str, Any]) -> None:
+        del attributes
+
+
+def tracing_enabled() -> bool:
+    """True when LangSmith or OpenTelemetry is configured. Keys are not read out."""
+    langsmith_key = bool(
+        os.getenv("LANGSMITH_API_KEY", "").strip() or os.getenv("LANGCHAIN_API_KEY", "").strip()
+    )
+    langsmith_on = _truthy("LANGSMITH_TRACING") or _truthy("LANGCHAIN_TRACING_V2")
+    otel_on = bool(os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()) or _truthy("OTEL_ENABLED")
+    return (langsmith_key and langsmith_on) or otel_on
+
+
+def urllib_transport(request: Outbound) -> HTTPResult:
+    """One POST. The live smoke test uses this. Unit tests do not."""
+    import urllib.error
+    import urllib.request
+
+    data = json.dumps(request.body).encode("utf-8")
+    outbound = urllib.request.Request(
+        request.url,
+        data=data,
+        headers=request.headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(outbound, timeout=request.timeout) as response:
+            raw = response.read().decode("utf-8")
+            return HTTPResult(response.status, _json_object(raw))
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            payload = _json_object(raw)
+        except LeagueLLMError:
+            payload = {}
+        return HTTPResult(exc.code, payload)
+    except TimeoutError:
+        raise
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        if isinstance(reason, TimeoutError) or "timed out" in str(reason).lower():
+            raise TimeoutError("llm timeout") from exc
+        raise LeagueLLMError("provider connection failed", retryable=False, error_type="provider") from exc
+
+
+class LeagueLLMClient:
+    """One roster model. generate_structured matches the research call shape."""
+
+    def __init__(
+        self,
+        model: str,
+        *,
+        catalog: PriceCatalog | None = None,
+        transport: Transport | None = None,
+        budget: int | None = None,
+        timeout_seconds: float = TIMEOUT_SECONDS,
+        max_retries: int = TRANSPORT_RETRIES,
+        sleep: Callable[[float], None] | None = None,
+        monotonic: Callable[[], float] | None = None,
+        tracer: Any = None,
+        keys: dict[str, str] | None = None,
+        ollama_base_url: str | None = None,
+    ) -> None:
+        self.model_name = require_configured_model(model)
+        self._route, self._wire_model = _parse_route(self.model_name)
+        self.model_version = "v1"
+        self._catalog = catalog if catalog is not None else load_price_catalog()
+        self._transport = transport if transport is not None else urllib_transport
+        self._budget = LeagueSettings().AGENT_DAILY_TOKEN_BUDGET if budget is None else budget
+        self._timeout = timeout_seconds
+        self._max_retries = max_retries
+        self._sleep = sleep if sleep is not None else time.sleep
+        self._monotonic = monotonic if monotonic is not None else time.perf_counter
+        self._tracer = tracer
+        self._keys = keys
+        self._ollama_base_url = ollama_base_url
+
+    def __repr__(self) -> str:
+        return f"LeagueLLMClient(model={self.model_name!r})"
+
+    def generate_structured(
+        self,
+        *,
+        system: str,
+        user: str,
+        schema: Type[BaseModel],
+        prompt_name: str,
+        prompt_version: str,
+        context: Optional[dict[str, Any]] = None,
+        attempts: Optional[int] = None,
+    ) -> LeagueLLMResult:
+        """Structured JSON at temperature 0.2. Malformed JSON is not retried here."""
+        del prompt_name, prompt_version, attempts
+        ctx = context or {}
+        agent_id = "" if ctx.get("agent_id") is None else str(ctx.get("agent_id"))
+        cycle_id = "" if ctx.get("cycle_id") is None else str(ctx.get("cycle_id"))
+        tokens_used = _tokens_used(ctx.get("tokens_used", 0))
+        if tokens_used >= self._budget:
+            log_event(
+                logger,
+                logging.WARNING,
+                "agent holds for the daily token budget",
+                agent_id=agent_id,
+                cycle_id=cycle_id,
+                tokens_used=tokens_used,
+                budget=self._budget,
+            )
+            raise BudgetHold(agent_id, tokens_used, self._budget)
+
+        row = _catalog_row(self._catalog, self.model_name, self._route, self._wire_model)
+        max_tokens = row.max_tokens if row is not None else DEFAULT_MAX_TOKENS
+        secret = self._api_key()
+        outbound = Outbound(
+            url=_url(self._route, self._ollama_base_url),
+            headers=_headers(secret),
+            body=_body(
+                route=self._route,
+                wire_model=self._wire_model,
+                system=system,
+                user=user,
+                schema=schema,
+                max_tokens=max_tokens,
+                row=row,
+            ),
+            timeout=self._timeout,
+        )
+        if self._route == "openrouter" and row is None:
+            log_event(
+                logger,
+                logging.WARNING,
+                "openrouter model has no provider pin",
+                agent_id=agent_id,
+                cycle_id=cycle_id,
+                model=self.model_name,
+            )
+        started = self._monotonic()
+        payload, retries = self._send(outbound)
+        latency_ms = int((self._monotonic() - started) * 1000)
+        served = _served_provider(payload)
+        _warn_if_unpinned(row, served, self.model_name, agent_id, cycle_id)
+        result = _parse_success(
+            payload,
+            schema=schema,
+            model=self.model_name,
+            model_version=_model_version(row),
+            row=row,
+            latency_ms=latency_ms,
+            retries=retries,
+            served_provider=served,
+            max_tokens=max_tokens,
+        )
+        self._emit(
+            {
+                "cycle_id": cycle_id,
+                "agent_id": agent_id,
+                "model": self.model_name,
+                "prompt": _scrub(f"{system}\n{user}", secret),
+                "tokens_in": result.tokens_in,
+                "tokens_out": result.tokens_out,
+                "cost_status": result.cost_status,
+                "cost_usd": "unknown" if result.cost_usd is None else str(result.cost_usd),
+                "latency_ms": result.latency_ms,
+                "served_provider": result.served_provider,
+            }
+        )
+        log_event(
+            logger,
+            logging.INFO,
+            "league llm call",
+            agent_id=agent_id,
+            cycle_id=cycle_id,
+            model=self.model_name,
+            tokens_in=result.tokens_in,
+            tokens_out=result.tokens_out,
+            cost_status=result.cost_status,
+            cost_usd="unknown" if result.cost_usd is None else str(result.cost_usd),
+            latency_ms=result.latency_ms,
+            served_provider=result.served_provider,
+        )
+        return result
+
+    def _api_key(self) -> str:
+        if self._route == "ollama":
+            return ""
+        if self._keys is not None:
+            key = self._keys.get(self._route, "")
+        elif self._route == "openrouter":
+            key = os.environ.get("OPENROUTER_API_KEY", "")
+        else:
+            key = os.environ.get("OPENAI_API_KEY", "")
+        key = key.strip()
+        if not key:
+            name = "OPENROUTER_API_KEY" if self._route == "openrouter" else "OPENAI_API_KEY"
+            raise LeagueLLMError(f"{name} is not configured", retryable=False, error_type="auth")
+        return key
+
+    def _send(self, outbound: Outbound) -> tuple[dict[str, Any], int]:
+        last_status = 0
+        for attempt in range(self._max_retries + 1):
+            try:
+                result = self._transport(outbound)
+            except TimeoutError as exc:
+                raise LeagueLLMError("llm timeout", retryable=False, error_type="timeout") from exc
+            if result.status == 429 or 500 <= result.status <= 599:
+                last_status = result.status
+                if attempt >= self._max_retries:
+                    kind = "rate_limit" if result.status == 429 else "provider"
+                    raise LeagueLLMError(
+                        f"provider status {result.status}",
+                        retryable=False,
+                        error_type=kind,
+                    )
+                self._sleep(min(2**attempt, 8))
+                continue
+            if result.status in (401, 403):
+                raise LeagueLLMError(
+                    "llm authentication failure",
+                    retryable=False,
+                    error_type="auth",
+                )
+            if result.status != 200:
+                raise LeagueLLMError(
+                    f"provider status {result.status}",
+                    retryable=False,
+                    error_type="provider",
+                )
+            return result.payload, attempt
+        kind = "rate_limit" if last_status == 429 else "provider"
+        raise LeagueLLMError(f"provider status {last_status}", retryable=False, error_type=kind)
+
+    def _emit(self, attributes: dict[str, Any]) -> None:
+        if self._tracer is not None:
+            self._tracer.span(attributes)
+            return
+        if not tracing_enabled():
+            return
+        _emit_configured_spans(attributes)
+
+
+def _parse_route(model: str) -> tuple[str, str]:
+    if model.startswith("ollama:"):
+        bare = model.split(":", 1)[1].strip()
+        if not bare:
+            raise LeagueLLMError("ollama model id is empty", retryable=False, error_type="provider")
+        return "ollama", bare
+    if model.startswith("openai:"):
+        bare = model.split(":", 1)[1].strip()
+        if not bare or "/" in bare:
+            raise LeagueLLMError("openai direct model id is empty", retryable=False, error_type="provider")
+        return "openai", bare
+    if "/" in model:
+        return "openrouter", model
+    raise LeagueLLMError("model id is not a provider slug", retryable=False, error_type="provider")
+
+
+def _catalog_row(catalog: PriceCatalog, model: str, route: str, wire_model: str):
+    if route == "openai":
+        return catalog.get(f"openai/{wire_model}")
+    if route == "ollama":
+        return None
+    return catalog.get(model)
+
+
+def _tokens_used(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise LeagueLLMError("tokens_used must be an integer", retryable=False, error_type="budget")
+    if value < 0:
+        raise LeagueLLMError("tokens_used is negative", retryable=False, error_type="budget")
+    return value
+
+
+def _url(route: str, ollama_base_url: str | None) -> str:
+    if route == "openrouter":
+        return _OPENROUTER_URL
+    if route == "openai":
+        return _OPENAI_URL
+    base = (ollama_base_url if ollama_base_url is not None else os.environ.get("OLLAMA_BASE_URL", "")).strip()
+    if not base:
+        base = "http://127.0.0.1:11434"
+    return base.rstrip("/") + "/v1/chat/completions"
+
+
+def _headers(secret: str) -> dict[str, str]:
+    headers = {"Content-Type": "application/json"}
+    if secret:
+        headers["Authorization"] = f"Bearer {secret}"
+    return headers
+
+
+def _body(
+    *,
+    route: str,
+    wire_model: str,
+    system: str,
+    user: str,
+    schema: Type[BaseModel],
+    max_tokens: int,
+    row: Any,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "model": wire_model,
+        "temperature": TEMPERATURE,
+        "max_tokens": max_tokens,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "response_format": _response_format(schema),
+    }
+    if route == "openrouter" and row is not None:
+        provider: dict[str, Any] = {
+            "order": list(row.provider_order),
+            "allow_fallbacks": False,
+        }
+        if row.quantizations:
+            provider["quantizations"] = list(row.quantizations)
+        body["provider"] = provider
+    return body
+
+
+def _response_format(schema: Type[BaseModel]) -> dict[str, Any]:
+    raw = schema.model_json_schema()
+    raw.pop("title", None)
+    raw.setdefault("additionalProperties", False)
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": schema.__name__,
+            "strict": True,
+            "schema": raw,
+        },
+    }
+
+
+def _served_provider(payload: dict[str, Any]) -> str:
+    value = payload.get("provider")
+    if isinstance(value, str):
+        return value.strip()
+    return ""
+
+
+def _same_provider(pinned: str, served: str) -> bool:
+    if not pinned or not served:
+        return False
+    return pinned.split("/")[0].strip().lower() == served.split("/")[0].strip().lower()
+
+
+def _warn_if_unpinned(row: Any, served: str, model: str, agent_id: str, cycle_id: str) -> None:
+    if row is None:
+        return
+    pinned = row.provider_order[0]
+    if _same_provider(pinned, served):
+        return
+    log_event(
+        logger,
+        logging.WARNING,
+        "openrouter served a provider other than the pin",
+        agent_id=agent_id,
+        cycle_id=cycle_id,
+        model=model,
+        pinned=pinned,
+        served_provider=served,
+    )
+
+
+def _model_version(row: Any) -> str:
+    if row is None or row.training_cutoff is None:
+        return "not_documented"
+    return row.training_cutoff.isoformat()
+
+
+def _parse_success(
+    payload: dict[str, Any],
+    *,
+    schema: Type[BaseModel],
+    model: str,
+    model_version: str,
+    row: Any,
+    latency_ms: int,
+    retries: int,
+    served_provider: str,
+    max_tokens: int,
+) -> LeagueLLMResult:
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise LeagueLLMError("malformed structured output", retryable=False, error_type="malformed")
+    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        raise LeagueLLMError("malformed structured output", retryable=False, error_type="malformed")
+    try:
+        parsed = json.loads(content)
+        data = schema.model_validate(parsed)
+    except (json.JSONDecodeError, ValidationError) as exc:
+        raise LeagueLLMError("malformed structured output", retryable=False, error_type="malformed") from exc
+    usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+    tokens_in = _usage_int(usage, "prompt_tokens", "input_tokens")
+    tokens_out = _usage_int(usage, "completion_tokens", "output_tokens")
+    reported = _reported_cost(usage)
+    priced = None
+    if row is not None:
+        priced = price_call(tokens_in, tokens_out, row.input_usd_per_mtok, row.output_usd_per_mtok)
+    cost_usd, cost_status = resolve_cost(reported, priced)
+    return LeagueLLMResult(
+        data=data,
+        model=model,
+        model_version=model_version,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        cost_usd=cost_usd,
+        cost_status=cost_status,
+        latency_ms=latency_ms,
+        retries=retries,
+        served_provider=served_provider,
+        max_tokens=max_tokens,
+    )
+
+
+def _usage_int(usage: dict[str, Any], primary: str, alternate: str) -> int:
+    raw = usage.get(primary, usage.get(alternate, 0))
+    if isinstance(raw, bool) or not isinstance(raw, (int, Decimal)):
+        raise LeagueLLMError("provider usage is not an integer", retryable=False, error_type="provider")
+    value = int(raw)
+    if value < 0:
+        raise LeagueLLMError("provider usage is negative", retryable=False, error_type="provider")
+    return value
+
+
+def _reported_cost(usage: dict[str, Any]) -> Decimal | None:
+    if "cost" not in usage or usage.get("cost") is None:
+        return None
+    raw = usage.get("cost")
+    if isinstance(raw, bool) or not isinstance(raw, (int, Decimal, float, str)):
+        raise LeagueLLMError("provider cost is not a number", retryable=False, error_type="provider")
+    try:
+        amount = raw if isinstance(raw, Decimal) else Decimal(str(raw))
+    except Exception as exc:
+        raise LeagueLLMError("provider cost is not a number", retryable=False, error_type="provider") from exc
+    if amount < 0:
+        raise LeagueLLMError("provider cost is negative", retryable=False, error_type="provider")
+    return amount
+
+
+def _json_object(raw: str) -> dict[str, Any]:
+    try:
+        parsed = json.loads(raw, parse_float=Decimal)
+    except json.JSONDecodeError as exc:
+        raise LeagueLLMError("provider response is not json", retryable=False, error_type="provider") from exc
+    if not isinstance(parsed, dict):
+        raise LeagueLLMError("provider response is not json", retryable=False, error_type="provider")
+    return parsed
+
+
+def _scrub(text: str, secret: str) -> str:
+    cleaned = text.replace(secret, "[redacted]") if secret else text
+    redacted = redact_value(cleaned)
+    return cleaned if not isinstance(redacted, str) else redacted
+
+
+def _truthy(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _emit_configured_spans(attributes: dict[str, Any]) -> None:
+    if bool(os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()) or _truthy("OTEL_ENABLED"):
+        try:
+            from opentelemetry import trace
+
+            tracer = trace.get_tracer("quantpilot.league")
+            with tracer.start_as_current_span("league.llm") as span:
+                for key, value in attributes.items():
+                    if isinstance(value, (bool, int, float, str)):
+                        span.set_attribute(key, value)
+                    elif value is not None:
+                        span.set_attribute(key, str(value))
+        except Exception:
+            log_event(logger, logging.WARNING, "opentelemetry span failed")
+    langsmith_key = bool(
+        os.getenv("LANGSMITH_API_KEY", "").strip() or os.getenv("LANGCHAIN_API_KEY", "").strip()
+    )
+    if langsmith_key and (_truthy("LANGSMITH_TRACING") or _truthy("LANGCHAIN_TRACING_V2")):
+        try:
+            from langsmith import trace as ls_trace
+
+            metadata = {
+                key: attributes.get(key, "")
+                for key in ("cycle_id", "agent_id", "model", "cost_status", "served_provider")
+            }
+            with ls_trace(
+                "league.llm",
+                run_type="llm",
+                inputs={"prompt": attributes.get("prompt", "")},
+                metadata=metadata,
+            ) as run:
+                run.end(
+                    outputs={
+                        "tokens_in": attributes.get("tokens_in", 0),
+                        "tokens_out": attributes.get("tokens_out", 0),
+                        "cost_status": attributes.get("cost_status", ""),
+                    }
+                )
+        except Exception:
+            log_event(logger, logging.WARNING, "langsmith span failed")

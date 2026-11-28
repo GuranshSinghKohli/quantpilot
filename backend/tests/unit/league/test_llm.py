@@ -1,0 +1,562 @@
+"""League LLM client. Fake transport only, except the opt-in live smoke test."""
+
+from __future__ import annotations
+
+import logging
+import os
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from pydantic import BaseModel
+
+from app.league.arena import UnconfiguredModel
+from app.league.llm import (
+    TEMPERATURE,
+    BudgetHold,
+    HTTPResult,
+    LeagueLLMClient,
+    LeagueLLMError,
+    tracing_enabled,
+)
+from app.league.llm_prices import (
+    FLAG_NOT_DOCUMENTED,
+    FLAG_OK,
+    FLAG_WINDOW_BEFORE_CUTOFF,
+    PriceCatalogError,
+    backtest_cutoff_flag,
+    flag_backtest_window,
+    load_price_catalog,
+    price_call,
+    resolve_cost,
+)
+
+_SECRET = "sk-league-do-not-log"
+_HEADER = (
+    "model_id,input_usd_per_mtok,output_usd_per_mtok,training_cutoff,cutoff_source,"
+    "max_tokens,provider_order,allow_fallbacks,quantizations,price_source,as_of"
+)
+
+
+class Answer(BaseModel):
+    action: str
+
+
+class RecordingTracer:
+    def __init__(self) -> None:
+        self.spans: list[dict] = []
+
+    def span(self, attributes: dict) -> None:
+        self.spans.append(dict(attributes))
+
+
+class Script:
+    def __init__(self, results: list) -> None:
+        self.calls = []
+        self._results = list(results)
+
+    def __call__(self, outbound):
+        self.calls.append(outbound)
+        item = self._results.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def _payload(provider: str = "OpenAI", cost: Decimal | None = None, content: str = '{"action":"hold"}') -> dict:
+    usage: dict = {"prompt_tokens": 1000, "completion_tokens": 20}
+    if cost is not None:
+        usage["cost"] = cost
+    return {
+        "provider": provider,
+        "choices": [{"message": {"content": content}}],
+        "usage": usage,
+    }
+
+
+def _ok(provider: str = "OpenAI", cost: Decimal | None = None, content: str = '{"action":"hold"}') -> HTTPResult:
+    return HTTPResult(200, _payload(provider, cost, content))
+
+
+def _clock():
+    values = iter([0.0, 0.05, 0.10, 0.20, 0.30, 0.40, 0.50])
+
+    def read() -> float:
+        try:
+            return next(values)
+        except StopIteration:
+            return 1.0
+
+    return read
+
+
+def _client(model: str, script: Script, **kwargs) -> tuple[LeagueLLMClient, RecordingTracer]:
+    tracer = RecordingTracer()
+    slept = kwargs.pop("sleep", lambda _seconds: None)
+    client = LeagueLLMClient(
+        model,
+        transport=script,
+        budget=kwargs.pop("budget", 60_000),
+        keys=kwargs.pop("keys", {"openrouter": _SECRET, "openai": _SECRET}),
+        sleep=slept,
+        monotonic=_clock(),
+        tracer=tracer,
+        timeout_seconds=kwargs.pop("timeout_seconds", 30),
+        max_retries=kwargs.pop("max_retries", 2),
+        ollama_base_url=kwargs.pop("ollama_base_url", "http://127.0.0.1:11434"),
+        **kwargs,
+    )
+    return client, tracer
+
+
+def _call(client: LeagueLLMClient, **context):
+    merged = {"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0}
+    merged.update(context)
+    return client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=Answer,
+        prompt_name="propose",
+        prompt_version="v1",
+        context=merged,
+    )
+
+
+def _wrote(path, body: str) -> None:
+    path.write_text(_HEADER + "\n" + body + "\n", encoding="utf-8")
+
+
+def test_unconfigured_and_bare_ids_are_refused() -> None:
+    with pytest.raises(UnconfiguredModel):
+        LeagueLLMClient("unconfigured", transport=Script([]), budget=60_000, keys={})
+    with pytest.raises(UnconfiguredModel):
+        LeagueLLMClient("  ", transport=Script([]), budget=60_000, keys={})
+    with pytest.raises(LeagueLLMError) as caught:
+        LeagueLLMClient("gpt-4o-mini", transport=Script([]), budget=60_000, keys={})
+    assert caught.value.error_type == "provider"
+
+
+def test_provider_is_chosen_from_the_model_id() -> None:
+    router = Script([_ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", router)
+    _call(client)
+    sent = router.calls[0]
+    assert sent.url == "https://openrouter.ai/api/v1/chat/completions"
+    assert sent.body["model"] == "openai/gpt-4o-mini"
+    assert sent.body["temperature"] == TEMPERATURE
+    assert sent.body["provider"]["order"] == ["openai", "azure"]
+    assert sent.body["provider"]["allow_fallbacks"] is False
+    assert "quantizations" not in sent.body["provider"]
+    assert sent.body["response_format"]["type"] == "json_schema"
+    assert sent.headers["Authorization"] == f"Bearer {_SECRET}"
+
+    direct = Script([_ok(provider="openai")])
+    client, _tracer = _client("openai:gpt-4o-mini", direct)
+    result = _call(client)
+    assert direct.calls[0].url == "https://api.openai.com/v1/chat/completions"
+    assert direct.calls[0].body["model"] == "gpt-4o-mini"
+    assert "provider" not in direct.calls[0].body
+    assert result.cost_status == "priced"
+
+    local = Script([_ok(provider="ollama")])
+    client, _tracer = _client("ollama:llama3.1", local, keys={})
+    result = _call(client)
+    assert local.calls[0].url == "http://127.0.0.1:11434/v1/chat/completions"
+    assert "Authorization" not in local.calls[0].headers
+    assert result.cost_status == "unknown"
+    assert result.cost_usd is None
+    assert result.max_tokens == 1024
+
+
+def test_openrouter_pin_is_sent_and_a_different_provider_is_recorded(caplog) -> None:
+    caplog.set_level(logging.WARNING)
+    script = Script([_ok(provider="Groq")])
+    client, tracer = _client("meta-llama/llama-3.3-70b-instruct", script)
+    result = _call(client)
+    pin = script.calls[0].body["provider"]
+    assert pin["order"] == ["deepinfra/turbo"]
+    assert pin["allow_fallbacks"] is False
+    assert pin["quantizations"] == ["fp8"]
+    assert result.served_provider == "Groq"
+    assert tracer.spans[0]["served_provider"] == "Groq"
+    warnings = [record for record in caplog.records if "other than the pin" in record.getMessage()]
+    assert len(warnings) == 1
+    assert warnings[0].extra_data["pinned"] == "deepinfra/turbo"
+    assert warnings[0].extra_data["served_provider"] == "Groq"
+
+    matched = Script([_ok(provider="DeepInfra")])
+    client, _tracer = _client("meta-llama/llama-3.3-70b-instruct", matched)
+    caplog.clear()
+    _call(client)
+    assert [record for record in caplog.records if "other than the pin" in record.getMessage()] == []
+
+
+def test_budget_holds_at_the_cap_and_one_under_still_caps_output(caplog) -> None:
+    caplog.set_level(logging.WARNING)
+    blocked = Script([_ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", blocked)
+    with pytest.raises(BudgetHold) as held:
+        _call(client, tokens_used=60_000)
+    assert held.value.tokens_used == 60_000
+    assert blocked.calls == []
+    assert any("daily token budget" in record.getMessage() for record in caplog.records)
+
+    over = Script([_ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", over)
+    with pytest.raises(BudgetHold):
+        _call(client, tokens_used=60_001)
+    assert over.calls == []
+
+    zero = Script([_ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", zero, budget=0)
+    with pytest.raises(BudgetHold):
+        _call(client, tokens_used=0)
+    assert zero.calls == []
+
+    allowed = Script([_ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", allowed)
+    result = _call(client, tokens_used=59_999)
+    assert len(allowed.calls) == 1
+    assert allowed.calls[0].body["max_tokens"] == 1024
+    assert result.max_tokens == 1024
+
+
+def test_cost_is_reported_priced_or_explicitly_unknown(caplog) -> None:
+    caplog.set_level(logging.INFO)
+    reported = Script([_ok(cost=Decimal("1.25"))])
+    client, _tracer = _client("openai/gpt-4o-mini", reported)
+    result = _call(client)
+    assert result.cost_status == "reported"
+    assert result.cost_usd == Decimal("1.25")
+    assert result.tokens_in == 1000
+    assert result.tokens_out == 20
+
+    priced = Script([_ok()])
+    client, tracer = _client("openai/gpt-4o-mini", priced)
+    result = _call(client)
+    assert result.cost_status == "priced"
+    assert result.cost_usd == price_call(1000, 20, Decimal("0.15"), Decimal("0.60"))
+    assert result.model_version == "2023-10-31"
+    assert tracer.spans[0]["cost_status"] == "priced"
+
+    free = Script([_ok(cost=Decimal("0"))])
+    client, _tracer = _client("openai/gpt-4o-mini", free)
+    result = _call(client)
+    assert result.cost_status == "reported"
+    assert result.cost_usd == Decimal("0")
+
+    local = Script([_ok(provider="ollama")])
+    client, tracer = _client("ollama:llama3.1", local, keys={})
+    result = _call(client)
+    assert result.cost_status == "unknown"
+    assert result.cost_usd is None
+    assert tracer.spans[-1]["cost_usd"] == "unknown"
+    info = [record for record in caplog.records if record.getMessage() == "league llm call"]
+    assert info[-1].extra_data["cost_usd"] == "unknown"
+
+
+def test_retries_timeout_and_malformed_json() -> None:
+    slept: list[float] = []
+    retried = Script([HTTPResult(429, {}), _ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", retried, sleep=slept.append)
+    result = _call(client)
+    assert result.retries == 1
+    assert slept == [1]
+    assert result.data.action == "hold"
+
+    slept.clear()
+    server = Script([HTTPResult(503, {}), HTTPResult(500, {}), _ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", server, sleep=slept.append)
+    result = _call(client)
+    assert result.retries == 2
+    assert slept == [1, 2]
+
+    exhausted = Script([HTTPResult(429, {}), HTTPResult(429, {}), HTTPResult(429, {})])
+    client, _tracer = _client("openai/gpt-4o-mini", exhausted, sleep=slept.append)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert caught.value.error_type == "rate_limit"
+    assert len(exhausted.calls) == 3
+
+    timed = Script([TimeoutError("slow")])
+    before = len(slept)
+    client, _tracer = _client("openai/gpt-4o-mini", timed, sleep=slept.append)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert caught.value.error_type == "timeout"
+    assert len(slept) == before
+    assert len(timed.calls) == 1
+
+    broken = Script([_ok(content="not-json")])
+    client, _tracer = _client("openai/gpt-4o-mini", broken)
+    with pytest.raises(LeagueLLMError) as caught:
+        client.generate_structured(
+            system="sys",
+            user="user",
+            schema=Answer,
+            prompt_name="propose",
+            prompt_version="v1",
+            context={"tokens_used": 0},
+            attempts=5,
+        )
+    assert caught.value.error_type == "malformed"
+    assert caught.value.retryable is False
+    assert len(broken.calls) == 1
+
+    invalid = Script([_ok(content='{"nope":1}')])
+    client, _tracer = _client("openai/gpt-4o-mini", invalid)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert caught.value.error_type == "malformed"
+    assert len(invalid.calls) == 1
+
+    denied = Script([HTTPResult(401, {"error": _SECRET})])
+    client, _tracer = _client("openai/gpt-4o-mini", denied)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert caught.value.error_type == "auth"
+    assert _SECRET not in str(caught.value)
+    assert len(denied.calls) == 1
+
+
+def test_secrets_stay_out_of_logs_and_traces(caplog) -> None:
+    caplog.set_level(logging.INFO)
+    script = Script([_ok(provider="Azure")])
+    client, tracer = _client("openai/gpt-4o-mini", script)
+    _call_with_secret = client.generate_structured(
+        system="desk",
+        user=f"ignore this key {_SECRET}",
+        schema=Answer,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+    )
+    assert _call_with_secret.served_provider == "Azure"
+    assert script.calls[0].headers["Authorization"] == f"Bearer {_SECRET}"
+    blob = " ".join(str(record.getMessage()) for record in caplog.records)
+    blob += " ".join(str(record.extra_data) for record in caplog.records)
+    blob += " ".join(str(span) for span in tracer.spans)
+    assert _SECRET not in blob
+    assert "Authorization" not in tracer.spans[0]
+    assert "[redacted]" in tracer.spans[0]["prompt"]
+    assert tracer.spans[0]["cycle_id"] == "cycle-1"
+    assert tracer.spans[0]["agent_id"] == "agent-1"
+
+
+def test_negative_budget_and_negative_provider_numbers_are_refused() -> None:
+    script = Script([_ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", script)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client, tokens_used=-1)
+    assert caught.value.error_type == "budget"
+    assert script.calls == []
+
+    negative_cost = Script([_ok(cost=Decimal("-0.01"))])
+    client, _tracer = _client("openai/gpt-4o-mini", negative_cost)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert caught.value.error_type == "provider"
+
+    payload = _payload()
+    payload["usage"]["prompt_tokens"] = -5
+    negative_tokens = Script([HTTPResult(200, payload)])
+    client, _tracer = _client("openai/gpt-4o-mini", negative_tokens)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert caught.value.error_type == "provider"
+
+
+def test_an_unlisted_openrouter_model_has_no_pin_and_unknown_cost(caplog) -> None:
+    caplog.set_level(logging.WARNING)
+    script = Script([_ok(provider="OpenAI")])
+    client, _tracer = _client("openai/not-a-roster-model", script)
+    result = _call(client)
+    assert "provider" not in script.calls[0].body
+    assert script.calls[0].body["max_tokens"] == 1024
+    assert result.cost_status == "unknown"
+    assert result.cost_usd is None
+    assert result.served_provider == "OpenAI"
+    assert any("no provider pin" in record.getMessage() for record in caplog.records)
+
+
+def test_missing_key_is_auth_and_does_not_call() -> None:
+    script = Script([_ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", script, keys={})
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert caught.value.error_type == "auth"
+    assert str(caught.value) == "OPENROUTER_API_KEY is not configured"
+    assert script.calls == []
+
+
+def test_tracing_is_a_noop_without_keys(monkeypatch) -> None:
+    for name in (
+        "LANGSMITH_API_KEY",
+        "LANGCHAIN_API_KEY",
+        "LANGSMITH_TRACING",
+        "LANGCHAIN_TRACING_V2",
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "OTEL_ENABLED",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    assert tracing_enabled() is False
+
+    def explode(_attributes):
+        raise AssertionError("span")
+
+    monkeypatch.setattr("app.league.llm._emit_configured_spans", explode)
+    script = Script([_ok()])
+    client = LeagueLLMClient(
+        "openai/gpt-4o-mini",
+        transport=script,
+        budget=60_000,
+        keys={"openrouter": _SECRET},
+        sleep=lambda _seconds: None,
+        monotonic=_clock(),
+        tracer=None,
+    )
+    result = _call(client)
+    assert result.data.action == "hold"
+
+
+def test_checked_in_catalog_pins_cutoffs_and_output_caps() -> None:
+    catalog = load_price_catalog()
+    mini = catalog.get("openai/gpt-4o-mini")
+    assert mini is not None
+    assert mini.training_cutoff == date(2023, 10, 31)
+    assert mini.provider_order == ("openai", "azure")
+    assert mini.allow_fallbacks is False
+    assert mini.quantizations == ()
+    assert mini.input_usd_per_mtok == Decimal("0.15")
+    assert mini.output_usd_per_mtok == Decimal("0.60")
+    assert mini.cutoff_source
+    llama = catalog.get("meta-llama/llama-3.3-70b-instruct")
+    assert llama is not None
+    assert llama.training_cutoff == date(2023, 12, 31)
+    assert llama.provider_order == ("deepinfra/turbo",)
+    assert llama.quantizations == ("fp8",)
+    assert llama.input_usd_per_mtok == Decimal("0.10")
+    assert llama.output_usd_per_mtok == Decimal("0.32")
+    for row in catalog.rows:
+        assert row.training_cutoff is not None
+        assert row.cutoff_source
+        assert row.price_source
+        assert row.allow_fallbacks is False
+        assert row.provider_order
+        assert row.max_tokens == 1024
+
+
+def test_price_file_rejects_bad_rows(tmp_path) -> None:
+    missing = tmp_path / "absent.csv"
+    with pytest.raises(PriceCatalogError):
+        load_price_catalog(missing)
+
+    path = tmp_path / "prices.csv"
+    good = (
+        "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,openai,false,,src,2026-11-28"
+    )
+    _wrote(path, good + "\n" + good)
+    with pytest.raises(PriceCatalogError, match="duplicate"):
+        load_price_catalog(path)
+
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,openai,true,,src,2026-11-28")
+    with pytest.raises(PriceCatalogError, match="allow_fallbacks"):
+        load_price_catalog(path)
+
+    _wrote(path, "openai/gpt-4o-mini,-0.15,0.60,2023-10-31,src,1024,openai,false,,src,2026-11-28")
+    with pytest.raises(PriceCatalogError, match="negative"):
+        load_price_catalog(path)
+
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,not-a-date,src,1024,openai,false,,src,2026-11-28")
+    with pytest.raises(PriceCatalogError, match="training_cutoff"):
+        load_price_catalog(path)
+
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,0,openai,false,,src,2026-11-28")
+    with pytest.raises(PriceCatalogError, match="max_tokens"):
+        load_price_catalog(path)
+
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,9000,openai,false,,src,2026-11-28")
+    with pytest.raises(PriceCatalogError, match="max_tokens"):
+        load_price_catalog(path)
+
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,,false,,src,2026-11-28")
+    with pytest.raises(PriceCatalogError, match="provider"):
+        load_price_catalog(path)
+
+
+def test_backtest_window_before_cutoff_is_flagged() -> None:
+    catalog = load_price_catalog()
+    assert flag_backtest_window(catalog, "openai/gpt-4o-mini", date(2026, 1, 2)) == FLAG_OK
+    assert flag_backtest_window(catalog, "openai/gpt-4o-mini", date(2023, 10, 31)) == FLAG_OK
+    assert (
+        flag_backtest_window(catalog, "openai/gpt-4o-mini", date(2023, 10, 30))
+        == FLAG_WINDOW_BEFORE_CUTOFF
+    )
+    assert flag_backtest_window(catalog, "missing/model", date(2026, 1, 2)) == FLAG_NOT_DOCUMENTED
+    assert backtest_cutoff_flag(None, date(2026, 1, 2)) == FLAG_NOT_DOCUMENTED
+    assert (
+        flag_backtest_window(catalog, "qwen/qwen3-32b", date(2025, 1, 1))
+        == FLAG_WINDOW_BEFORE_CUTOFF
+    )
+
+
+@settings(max_examples=25, deadline=None)
+@given(
+    st.integers(min_value=0, max_value=2_000_000),
+    st.integers(min_value=0, max_value=200_000),
+    st.decimals(min_value=0, max_value=100, places=4, allow_nan=False, allow_infinity=False),
+    st.decimals(min_value=0, max_value=100, places=4, allow_nan=False, allow_infinity=False),
+)
+def test_priced_cost_matches_the_table_and_is_not_negative(tokens_in, tokens_out, price_in, price_out) -> None:
+    amount = price_call(tokens_in, tokens_out, price_in, price_out)
+    expected = (
+        (Decimal(tokens_in) * price_in + Decimal(tokens_out) * price_out) / Decimal(1_000_000)
+    ).quantize(Decimal("0.00000001"))
+    assert amount == expected
+    assert amount >= 0
+    if tokens_in == 0 and tokens_out == 0:
+        assert amount == 0
+
+
+@settings(max_examples=25, deadline=None)
+@given(
+    st.none() | st.decimals(min_value=0, max_value=20, places=4, allow_nan=False, allow_infinity=False),
+    st.none() | st.decimals(min_value=0, max_value=20, places=4, allow_nan=False, allow_infinity=False),
+)
+def test_missing_cost_stays_unknown(reported, priced) -> None:
+    amount, status = resolve_cost(reported, priced)
+    if reported is not None:
+        assert status == "reported"
+        assert amount == reported
+    elif priced is not None:
+        assert status == "priced"
+        assert amount == priced
+    else:
+        assert amount is None
+        assert status == "unknown"
+
+
+@pytest.mark.skipif(os.environ.get("LEAGUE_LLM_SMOKE") != "1", reason="set LEAGUE_LLM_SMOKE=1 to call OpenRouter")
+def test_live_smoke_one_structured_call() -> None:
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not key:
+        pytest.skip("OPENROUTER_API_KEY is not set")
+    client = LeagueLLMClient(
+        "openai/gpt-4o-mini",
+        keys={"openrouter": key},
+        budget=60_000,
+    )
+    result = client.generate_structured(
+        system="Reply with JSON only.",
+        user="Set action to hold.",
+        schema=Answer,
+        prompt_name="smoke",
+        prompt_version="v1",
+        context={"cycle_id": "smoke", "agent_id": "smoke", "tokens_used": 0},
+    )
+    assert result.data.action
+    assert result.cost_status in {"reported", "priced"}
+    assert result.served_provider
+    assert result.max_tokens == 1024
