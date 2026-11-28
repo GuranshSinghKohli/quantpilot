@@ -36,3 +36,6 @@ neo4j==5.28.2
 pgvector==0.3.6
 # League: offline NYSE calendar (XNYS). Used by backend/app/league/sim/xnys.py.
 exchange-calendars==4.13.3
+# League step 12: Wikipedia's S&P 500 table. pandas.read_html needs lxml.
+pandas==3.0.6
+lxml==6.0.2
