@@ -20,6 +20,10 @@ override.tf.json
 # Licensed Massive minute bars. The replay reads league.bars. Do not commit a dump.
 backend/tests/fixtures/bars_one_day/
 
+# Per-symbol Massive reference checks while scripts/build_universe.py is running.
+# config/universe.csv is the finished list and may be committed.
+.cache/
+
 # Python
 __pycache__/
 *.py[cod]

@@ -8,7 +8,7 @@ This project is built to learn and for a portfolio. It does not have real users.
 
 This file is the League spec and the single source of truth. In League instructions, "DESIGN.md" means this file. Root `DESIGN.md` is the QuantPilot UI design system. It stays untouched. The League frontend reuses that file's colors, typography, spacing, and components. The 3D and effects libraries below are additions on top of it, not replacements.
 
-Arena pivot, November 2026. Section 6.2 is applied in undeployed migration 0001. The test database is rebuilt from that file. The dev database `quantpilot` is not migrated by this step, so its 10140 bars stay.
+Arena pivot, November 2026. Section 6.2 is in migration 0001. That file is frozen. The dev database `quantpilot` was rebuilt from it once, then the 2026-11-24 fixture bars were loaded again. Later schema changes are new revisions.
 
 - Removed from the product: human leagues, invite codes, league membership, player-facing seasons, achievements, XP, levels, the trophy room, approve mode, weekly recap cards and OG images, player onboarding, and a player-order UI.
 - Kept in the simulator, already built and tested, and not exposed in the UI: `validate_player_order` and orders with `source = 'player'`.
@@ -257,6 +257,8 @@ Keying by `portfolio_id` keeps all orders for one portfolio in order on one part
 
 All League tables live in schema `league`. Migrations live in `backend/alembic_league/` and record their revision in `league.alembic_version`. The env metadata is the League tables plus a one-column stub of `public.users`, so `players.user_id` resolves for `alembic check`. `include_object` ignores every object whose schema is not `league`, and the migration never alters `public`.
 
+Migration `0001_league_schema.py` is frozen. `test_migration_0001_file_is_frozen` stores the SHA-256 of that file and fails if a byte changes. Do not edit the file and do not replace the hash. Every later schema change is a new revision (`0002`, `0003`, …) with a working `downgrade()`. The dev database was rebuilt from this frozen file once. A later rebuild is a user request, because a downgrade of `quantpilot` drops `league.bars`. QA keeps using `quantpilot_test`.
+
 Both offline and online modes refuse before any SQL unless the URL's database name is `quantpilot` or `quantpilot_test`. Online mode then connects and also refuses unless `current_database()` is one of those two names and `public.users` exists. Only then does it create schema `league`. A localhost URL pointed at another database, such as `roadsafety`, is refused and leaves no `league` schema. League tests do not use the dev database. They read `LEAGUE_TEST_DATABASE_URL`, which defaults to `postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test`, and they refuse a URL whose database name is `quantpilot`. The QA downgrade and upgrade run on `quantpilot_test`, so they cannot drop `league.bars` in the dev database. There is still no `LEAGUE_DATABASE_URL`. Scripts such as the backfill and the replay use the app `DATABASE_URL`, which for local development is `quantpilot`.
 
 League models declare `MetaData(schema="league")` and use the app's single engine through `SessionLocal` (`app.core.db.SessionLocal`, re-exported by `app.db.session`, psycopg2). There is no second engine and no `asyncpg`.
@@ -383,7 +385,7 @@ Invariants enforced by application code, not by a constraint:
 
 ### 6.2 Arena columns in 0001
 
-Applied in `backend/alembic_league/versions/0001_league_schema.py`. The test database is rebuilt from that file. Inserts that omit the new columns still succeed, because each new column has a server default. The model omits the column or sends the default. It does not send NULL over the default.
+Applied in `backend/alembic_league/versions/0001_league_schema.py`, which is now frozen (see the start of this section). The test database is rebuilt from that file. Inserts that omit the new columns still succeed, because each new column has a server default. The model omits the column or sends the default. It does not send NULL over the default.
 
 - `agents.llm_model TEXT NOT NULL DEFAULT 'unconfigured'`
 - `agents.grounding_enabled BOOLEAN NOT NULL DEFAULT true`
@@ -419,7 +421,7 @@ Default contents: current S&P 500 constituents plus these ETFs: SPY, QQQ, DIA, I
 
 The loader reads `UNIVERSE_PATH`. The default is `config/universe.csv`. Columns are exactly `ticker`, `name`, `sector`, and `market_cap`. A missing or extra column fails and the error names the columns. `market_cap` may be empty. The loader does not invent a market cap. The file is opened as `utf-8-sig`, and whitespace is stripped from headers and values. A ticker must match `^[A-Z][A-Z.]{0,5}$`, must not end with a dot, and is stored and looked up in that uppercase form. If the file is missing, the loader fails with an error that names the path. `load_universe` returns a frozen universe with lookup by ticker and by sector.
 
-`backend/tests/fixtures/universe_small.csv` is the Week 1 fixture, about 25 liquid names across sectors. It includes AAPL, MSFT, NVDA, AMD, TSM, GOOGL, AMZN, META, JPM, XOM, UNH, TSLA, SPY, QQQ, XLK, and SMH. Tests and the one-day replay pass this path. It is not the arena universe. The arena universe is the file `scripts/build_universe.py` writes. That script is step 12 and is not built yet.
+`backend/tests/fixtures/universe_small.csv` is the Week 1 fixture, about 25 liquid names across sectors. It includes AAPL, MSFT, NVDA, AMD, TSM, GOOGL, AMZN, META, JPM, XOM, UNH, TSLA, SPY, QQQ, XLK, and SMH. Tests and the one-day replay pass this path. It is not the arena universe. The arena universe is the file `scripts/build_universe.py` writes.
 
 `scripts/build_universe.py` writes `config/universe.csv`:
 
@@ -430,6 +432,8 @@ The loader reads `UNIVERSE_PATH`. The default is `config/universe.csv`. Columns 
 - Symbols that fail the check are printed and dropped.
 - `market_cap` is left empty. The script does not look up or invent a market cap.
 - It prints a summary: total tickers written, how many were dropped, and why.
+- Each checked symbol is saved to `.cache/universe_check.json` before the next request. A re-run skips symbols already in that file and continues. The cache is gitignored. The CSV is written only after every symbol has been checked. `config/universe.csv` may be committed: ticker, name, and sector are reference facts. The sources are Wikipedia's "List of S&P 500 companies" and Massive reference data (`GET /v3/reference/tickers/{ticker}`).
+- The list is today's S&P 500 membership, so a backtest on it has survivorship bias. Names that left the index are absent, and absolute returns versus SPY can look slightly optimistic. Comparisons between agents stay fair, because every agent trades this same list. The Evaluation Lab page states this caveat. That page is Week 3.
 
 The arena file is refreshed by running that script, not by editing prices by hand. Long-only. US stocks and ETFs only. No options, crypto, shorting, or margin.
 
@@ -728,6 +732,8 @@ Reproducible: the seed is stored on the run. An LLM response is cached by the ha
 
 Limitation, shown on the results page: the LLM may already know how a past event turned out, because that event can be in its training data. A backtest can look better than a live run for that reason. Prefer a window after the model's knowledge cutoff when the provider documents one. The page states the cutoff it used, or "not documented" when the provider does not.
 
+The same page states the section 7.1 survivorship caveat. The universe is today's S&P 500 membership, so names that left the index are absent. Comparisons between agents stay fair, because every agent trades that same list. Absolute returns versus SPY can look slightly optimistic. The page is Week 3 and is not built yet.
+
 Results live in a later migration, not in 0001: `league.evaluation_runs` and `league.evaluation_results`. The run row stores the seed, the roster hash, the window, and the model cutoff note. The result row stores one config's metrics. Those tables are Week 3. Adding them now would change the table set the migration test asserts.
 
 ## 11a. Backtesting note
@@ -874,9 +880,9 @@ Alerts: marketdata stale > 5 min during market hours; simulator lag > 2 min.
 
 | Week | Build | Done when |
 | --- | --- | --- |
-| 1 | Simulator, done: `league` schema (0001 now includes the arena columns in section 6.2), the small universe fixture, game clock, Massive historical 1-minute backfill into `league.bars`, offline XNYS calendar, pure fill and risk functions, repository, property tests, and a one-day replay that reads `league.bars`. Real bars are never committed. Tests use synthetic bars on `quantpilot_test`. No live poller and no IEX check. Next, before Week 2: step 12, `scripts/build_universe.py`, the S&P 500 list from Massive reference data (`GET /v3/reference/tickers/{ticker}`), not a broker asset list. | The replay script places seeded orders for one day of bars already in `league.bars` and the invariants hold. `public` is unchanged. The replay does not fetch. Step 12 prints how many symbols it wrote and how many it dropped, and it does not invent a market cap. |
+| 1 | Simulator, done: `league` schema (0001 now includes the arena columns in section 6.2), the small universe fixture, game clock, Massive historical 1-minute backfill into `league.bars`, offline XNYS calendar, pure fill and risk functions, repository, property tests, and a one-day replay that reads `league.bars`. Real bars are never committed. Tests use synthetic bars on `quantpilot_test`. No live poller and no IEX check. Step 12 is `scripts/build_universe.py`: today's S&P 500 list plus the section 7.1 ETFs, checked with Massive reference data (`GET /v3/reference/tickers/{ticker}`), not a broker asset list. The check cache is gitignored. `config/universe.csv` is written only when every symbol has been checked. | The replay script places seeded orders for one day of bars already in `league.bars` and the invariants hold. `public` is unchanged. The replay does not fetch. Step 12 prints how many symbols it wrote and how many it dropped, and it does not invent a market cap. |
 | 2 | The agent. News impact events, the interest subgraph, the LangGraph cycle, rationale validation against Neo4j, grounded and ungrounded modes, the provider-agnostic model call, LangSmith and OpenTelemetry traces keyed by `cycle_id`, the section 17 metrics, and the scheduler that runs the roster every XNYS session. The insert path checks that `rationales.grounding` equals `agents.grounding_enabled`. | One grounded cycle and its ungrounded twin trade on the same bars. The grounded trade has a validated path. The ungrounded trade has real news ids, an empty path, and `grounding=false`. Both went through `apply_risk`. The cycle row has tokens, cost, latency, and the reject and drop reasons. A trace exists when keys are set, and the same cycle is a no-op when they are absent. |
-| 3 | Evaluation Lab. Backfill the historical window into `league.bars`. A runner executes every roster config on that window. The stored experiment is grounded open-weight vs grounded frontier vs ungrounded frontier, same style and window. Same seed and the input-hash cache make a second run reuse the LLM responses. | One stored run reports, per config, return vs SPY, Sharpe, max drawdown, trade count, `validation_reject_rate`, `unsupported_claim_rate`, LLM cost per agent-day, and latency. The three-way comparison is the first table. The page states the knowledge-cutoff caveat. A rerun with the same hash does not call the provider. |
+| 3 | Evaluation Lab. Backfill the historical window into `league.bars`. A runner executes every roster config on that window. The stored experiment is grounded open-weight vs grounded frontier vs ungrounded frontier, same style and window. Same seed and the input-hash cache make a second run reuse the LLM responses. | One stored run reports, per config, return vs SPY, Sharpe, max drawdown, trade count, `validation_reject_rate`, `unsupported_claim_rate`, LLM cost per agent-day, and latency. The three-way comparison is the first table. The page states the knowledge-cutoff caveat and the section 7.1 survivorship caveat. A rerun with the same hash does not call the provider. |
 | 4 | API, WebSocket, and the dashboard: arena leaderboard, per-agent equity vs SPY, trade feed, the 3D graph for a grounded trade, the lab results page, and the market-galaxy landing page. | The board moves when a fill is written. A grounded trade shows the path. An ungrounded trade shows the flag and does not mount the graph. |
 | 5 | Deploy. The arena runs every trading day. The read-only MCP server (section 12.1). README and a findings write-up. A demo video. | The daily job is on a schedule. The MCP test fails if any tool writes. The write-up includes a losing window if there is one, and the video shows one grounded path and the lab table. |
 

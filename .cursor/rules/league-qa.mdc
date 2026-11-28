@@ -19,6 +19,26 @@ A step is NOT done until every item below is shown with REAL command output in y
 4. Scope check: `git status` and `git diff --stat` — only League paths changed. List any file outside League scope and why.
 5. Spec check: list every section of docs/QUANTPILOT_LEAGUE.md this step implements, and for each requirement say "tested by <test name>" or "NOT tested — reason".
 
+## Migration 0001 is frozen
+`backend/alembic_league/versions/0001_league_schema.py` does not change again. Every future League schema change is a new revision (`0002`, `0003`, …) and that revision has a working `downgrade()`. `test_migration_0001_file_is_frozen` checksums the file and fails if a byte changes. Do not edit 0001 to satisfy a later step, and do not update the stored hash to match an edit.
+
+The QA downgrade and upgrade stay on `127.0.0.1:5433/quantpilot_test`. A downgrade of the dev database `quantpilot` drops `league.bars`. Do that only when the user explicitly asks to rebuild it, then backfill the bars again.
+
+## Exit code and one suite at a time
+A QA command that runs pytest must return pytest's exit code. Save `$?` and exit with it. A later successful command (alembic check, a bar count) is not the test result.
+
+When pytest output is piped, including into `tee`, start the shell with `set -o pipefail`. Without pipefail the pipeline status is tee's, which is 0 when pytest failed.
+
+```bash
+set -o pipefail
+pytest tests/unit/league -v | tee /tmp/league-pytest.txt
+pytest_status=$?
+# alembic check and bar counts may follow
+exit $pytest_status
+```
+
+Run one League suite at a time against `quantpilot_test`. A second `downgrade base` drops `league.bars` under the suite that is still running. The suite holds a Postgres advisory lock (`app.league.schema_lock`) for the session so another migration waits, and schema-mutating tests call `upgrade head` in a `finally` block so a failed assertion does not leave `league.bars` missing. Do not start a second QA script while one is running.
+
 ## Test-writing rules
 - Every rule in the spec gets at least one test, including NEGATIVE tests (bad input is rejected, limits are enforced, wrong database is refused).
 - Money code (fills, risk, cash, positions) also needs Hypothesis property tests.

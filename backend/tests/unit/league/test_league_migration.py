@@ -8,7 +8,9 @@ quantpilot_test. A URL pointed at quantpilot is refused.
 
 from __future__ import annotations
 
+import hashlib
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -24,9 +26,13 @@ from app.league.local_url import (
     assert_league_database,
     assert_localhost_database_url,
 )
+from app.league.schema_lock import ENV_HELD, lock_for_migration, schema_lock_held_by_this_process, try_schema_lock
 from app.league.models import LeagueBase
 
 INI = Path(__file__).resolve().parents[3] / "alembic_league.ini"
+MIGRATION_0001 = INI.parent / "alembic_league" / "versions" / "0001_league_schema.py"
+# Frozen at aa9dd95. A schema change is a new revision. Do not update this hash to match an edit of 0001.
+MIGRATION_0001_SHA256 = "0efb5bf5f093cbd68427cb8e78aa4c03bd1ec6fff4b4cc5b5eec96bab508fd73"
 DEFAULT_URL = "postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test"
 TEST_DATABASE = "quantpilot_test"
 LEAGUE_TABLES = {
@@ -185,12 +191,28 @@ def test_metadata_contains_only_league_tables() -> None:
     assert [column.name for column in stub.columns] == ["id"]
 
 
+@contextmanager
+def _restored_schema(engine: Engine, cfg: Config):
+    """Upgrade back to head even when the body fails after downgrade.
+
+    A failed assertion used to leave league.bars missing for every later test
+    in the same process.
+    """
+    try:
+        yield
+    finally:
+        try:
+            command.upgrade(cfg, "head")
+        finally:
+            engine.dispose()
+
+
 def test_public_tables_unchanged_across_upgrade_downgrade_upgrade() -> None:
     url = _url()
     assert_localhost_database_url(url)
     engine = _engine(url)
     cfg = _config(url)
-    try:
+    with _restored_schema(engine, cfg):
         with engine.connect() as conn:
             server_version = conn.execute(text("SHOW server_version")).scalar()
             database = conn.execute(text("SELECT current_database()")).scalar()
@@ -240,15 +262,13 @@ def test_public_tables_unchanged_across_upgrade_downgrade_upgrade() -> None:
         assert _league_tables(engine) == LEAGUE_TABLES | {"alembic_version"}
         print("\npublic fingerprint identical at every stage")
         print("public.alembic_version stayed at 0013")
-    finally:
-        engine.dispose()
 
 
 def test_bars_volume_column_is_numeric_20_6() -> None:
     url = _url()
     engine = _engine(url)
     cfg = _config(url)
-    try:
+    with _restored_schema(engine, cfg):
         command.downgrade(cfg, "base")
         command.upgrade(cfg, "head")
         with engine.connect() as conn:
@@ -266,8 +286,59 @@ def test_bars_volume_column_is_numeric_20_6() -> None:
         assert row.data_type == "numeric"
         assert row.numeric_precision == 20
         assert row.numeric_scale == 6
+
+
+def test_downgrade_body_failure_still_restores_league_bars() -> None:
+    """A crash after downgrade base must not leave league.bars missing."""
+    url = _url()
+    engine = _engine(url)
+    cfg = _config(url)
+    with pytest.raises(RuntimeError, match="boom"):
+        with _restored_schema(engine, cfg):
+            command.downgrade(cfg, "base")
+            assert _league_tables(engine) == {"alembic_version"}
+            raise RuntimeError("boom")
+    check = _engine(url)
+    try:
+        assert "bars" in _league_tables(check)
+    finally:
+        check.dispose()
+
+
+def test_suite_holds_the_schema_lock() -> None:
+    """A second connection cannot take the lock the session fixture holds."""
+    assert schema_lock_held_by_this_process()
+    engine = _engine(_url())
+    try:
+        with engine.connect() as conn:
+            assert try_schema_lock(conn) is False
     finally:
         engine.dispose()
+
+
+def test_migration_without_the_suite_flag_cannot_take_the_lock() -> None:
+    """Alembic in another process waits on the same key. Here the wait times out."""
+    engine = _engine(_url())
+    held = os.environ.pop(ENV_HELD, None)
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SET lock_timeout = '300ms'"))
+            conn.commit()
+            with pytest.raises(OperationalError, match="lock timeout"):
+                lock_for_migration(conn)
+    finally:
+        if held is not None:
+            os.environ[ENV_HELD] = held
+        engine.dispose()
+
+
+def test_migration_0001_file_is_frozen() -> None:
+    """A byte change in 0001 fails. The next schema change is a new revision."""
+    digest = hashlib.sha256(MIGRATION_0001.read_bytes()).hexdigest()
+    assert digest == MIGRATION_0001_SHA256, (
+        "0001 is frozen. Add the next revision with a working downgrade. "
+        "Do not edit 0001_league_schema.py and do not replace this hash."
+    )
 
 
 def test_alembic_check_reports_no_drift() -> None:
