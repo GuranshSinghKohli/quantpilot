@@ -1,0 +1,49 @@
+theme_id,gics_sub_industry,ticker
+ai_chips,Semiconductors,
+ai_chips,,SMH
+cloud_ai,Application Software,
+cloud_ai,Systems Software,
+cloud_ai,Internet Services & Infrastructure,
+cloud_ai,,AMZN
+ev_and_batteries,Automobile Manufacturers,
+ev_and_batteries,Automotive Parts & Equipment,
+clean_energy,Independent Power Producers & Energy Traders,
+clean_energy,,TAN
+clean_energy,,ICLN
+clean_energy,,FSLR
+clean_energy,,ENPH
+cybersecurity,,CRWD
+cybersecurity,,PANW
+cybersecurity,,FTNT
+cybersecurity,,ZS
+fintech_payments,Transaction & Payment Processing Services,
+fintech_payments,Consumer Finance,
+fintech_payments,Data Processing & Outsourced Services,
+biotech,Biotechnology,
+biotech,Pharmaceuticals,
+biotech,Life Sciences Tools & Services,
+consumer_brands,"Soft Drinks & Non-alcoholic Beverages",
+consumer_brands,Household Products,
+consumer_brands,Personal Care Products,
+consumer_brands,"Apparel, Accessories & Luxury Goods",
+consumer_brands,Footwear,
+consumer_brands,Packaged Foods & Meats,
+consumer_brands,Distillers & Vintners,
+consumer_brands,Tobacco,
+gaming_entertainment,Movies & Entertainment,
+gaming_entertainment,Interactive Home Entertainment,
+gaming_entertainment,Casinos & Gaming,
+defense_aerospace,Aerospace & Defense,
+energy_oil_gas,Integrated Oil & Gas,
+energy_oil_gas,Oil & Gas Exploration & Production,
+energy_oil_gas,Oil & Gas Refining & Marketing,
+energy_oil_gas,Oil & Gas Equipment & Services,
+energy_oil_gas,Oil & Gas Storage & Transportation,
+energy_oil_gas,,XLE
+semis_equipment,Semiconductor Materials & Equipment,
+ecommerce,Broadline Retail,
+ecommerce,Computer & Electronics Retail,
+ecommerce,,AMZN
+social_media,Interactive Media & Services,
+banks,Diversified Banks,
+banks,Regional Banks,

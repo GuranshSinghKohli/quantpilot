@@ -435,6 +435,8 @@ The loader reads `UNIVERSE_PATH`. The default is `config/universe.csv`. Columns 
 - Each checked symbol is saved to `.cache/universe_check.json` before the next request. A re-run skips symbols already in that file and continues. The cache is gitignored. The CSV is written only after every symbol has been checked. `config/universe.csv` may be committed: ticker, name, and sector are reference facts. The sources are Wikipedia's "List of S&P 500 companies" and Massive reference data (`GET /v3/reference/tickers/{ticker}`).
 - The list is today's S&P 500 membership, so a backtest on it has survivorship bias. Names that left the index are absent, and absolute returns versus SPY can look slightly optimistic. Comparisons between agents stay fair, because every agent trades this same list. The Evaluation Lab page states this caveat. That page is Week 3.
 
+`scripts/build_universe_meta.py` writes `config/universe_meta.csv` (`ticker`, `gics_sub_industry`, `cik`, `as_of`). It does not add a column to `config/universe.csv` and it does not change `load_universe`. ETFs have an empty sub-industry and an empty CIK. `scripts/seed_companies.py`, `scripts/seed_gics_edges.py`, and `scripts/seed_themes.py` are idempotent and write the dev database `quantpilot` through the domain APIs. `--dry-run` prints the plan and does not write. GICS `COMPETES_WITH` edges are today's sub-industry, stored with `valid_from` 2018-09-28. A reclassification after that date, including the March 2023 move of payments companies from Information Technology to Financials, makes some edges look older than they are. That is slight look-ahead on a backtest, on top of the survivorship bias above. A sub-industry of more than 12 names is a ring of span 6, so no company has more than 12 competitors from this source.
+
 The arena file is refreshed by running that script, not by editing prices by hand. Long-only. US stocks and ETFs only. No options, crypto, shorting, or margin.
 
 ### 7.2 Prices and the game clock
@@ -519,23 +521,24 @@ Interests come from a fixed list of themes, each mapped to Neo4j `Theme` nodes:
 
 Interest subgraph for an agent = all `Company` nodes within 2 hops of its selected `Theme` nodes, minus exclusions, intersected with the universe.
 
-Neo4j schema (extend QuantPilot's existing graph to match):
+The graph that is actually projected uses QuantPilot's names. Company identity is `tickers` (a list) plus `ticker`, `cik`, `legal_name`, and `exchange`. There is no separate `ticker` property by itself, and the node is `(:Entity:Company)`, not a hand-written `{ticker, name, sector, market_cap}`. Confirmed events are `(:CanonicalEvent)-[:INVOLVES {role}]->(:Entity)`. The relationship type is `PARTNERED_WITH`. Working code is not renamed to match an older draft.
 
 ```
-(:Company {ticker, name, sector, market_cap})
+(:Entity:Company {entity_id, cik, tickers, legal_name, exchange})
 (:Theme {id, name})
-(:Person {name})
-(:Event {event_id, news_id, title, published_at, impact_score})
+(:CanonicalEvent {event_id, event_type, title, status, published_at})
 (:Company)-[:IN_THEME]->(:Theme)
-(:Company)-[:SUPPLIES {since}]->(:Company)
+(:Company)-[:SUPPLIES]->(:Company)
 (:Company)-[:CUSTOMER_OF]->(:Company)
 (:Company)-[:COMPETES_WITH]->(:Company)
-(:Company)-[:INVESTED_IN {amount_usd, date}]->(:Company)
-(:Company)-[:PARTNERS_WITH {date}]->(:Company)
-(:Event)-[:MENTIONS]->(:Company)
+(:Company)-[:INVESTED_IN]->(:Company)
+(:Company)-[:PARTNERED_WITH]->(:Company)
+(:CanonicalEvent)-[:INVOLVES {role}]->(:Entity)
 ```
 
-Every relationship has `valid_from` (date first known) so backtests can ignore relationships that were not yet known (section 11).
+`Theme` and `IN_THEME` are league data in Neo4j, seeded from `config/themes.csv`. They are not rows in `public.relationships`. The spec list above has 15 theme ids.
+
+Every relationship should carry `valid_from` (when it was first known) so a backtest can ignore a relationship that was not yet known (section 11). An edge whose `valid_from` is null is excluded from backtest validation and allowed in live validation. GICS `COMPETES_WITH` edges use `valid_from` 2018-09-28, confidence 0.4, and `provenance_kind` OBSERVED. They are today's classification, backdated. Reclassifications after that date, including the March 2023 move of payments companies from Information Technology to Financials, make some edges look older than they are. That adds slight look-ahead to a backtest, alongside the section 7.1 survivorship bias. Early grounded results mostly test competitor-graph grounding, because supply-chain edges from news are sparse.
 
 ### 8.3 Impact events (enrichment extension)
 
@@ -543,7 +546,7 @@ For each enriched news item the PySpark job:
 
 1. Links mentioned tickers → `root_ticker` (highest-salience mention).
 2. Scores impact (0–1) from: source weight, sentiment magnitude, whether the root is large-cap, novelty (not a duplicate within 24 h).
-3. Expands up to 3 hops in Neo4j from the root along `SUPPLIES`, `CUSTOMER_OF`, `COMPETES_WITH`, `PARTNERS_WITH`, `INVESTED_IN`, storing each path with an ID.
+3. Expands up to 3 hops in Neo4j from the root along `SUPPLIES`, `CUSTOMER_OF`, `COMPETES_WITH`, `PARTNERED_WITH`, `INVESTED_IN`, storing each path with an ID.
 4. Publishes `events.impact`.
 
 ### 8.4 LangGraph decision graph
@@ -611,7 +614,7 @@ Validation rules (all must pass):
 
 1. `ticker` is in the universe, not excluded, and (for buys) inside the agent's interest subgraph.
 2. Every `news_id` exists, has `published_at <= game_time`, and is within the last 72 hours.
-3. Graph path. When `grounding_enabled` is true, `graph_path` is non-empty, ≤ 3 hops, ends at `ticker`, and every edge exists in Neo4j with `valid_from <= game_time` (one Cypher query per path). When `grounding_enabled` is false, the path may be empty and is not checked. A system stop-loss rationale may have an empty path and empty `news_ids` (section 6). The database allows that empty path when `grounding=false` or `system=true`.
+3. Graph path. When `grounding_enabled` is true, `graph_path` is non-empty, ≤ 3 hops, ends at `ticker`, and every edge exists in Neo4j with `valid_from <= game_time` (one Cypher query per path). An edge with null `valid_from` fails this check in a backtest and passes it in a live cycle. When `grounding_enabled` is false, the path may be empty and is not checked. A system stop-loss rationale may have an empty path and empty `news_ids` (section 6). The database allows that empty path when `grounding=false` or `system=true`.
 4. When `grounding_enabled` is true, at least one cited news item mentions a company on the path. Not required when `system` is true, and not required when `grounding_enabled` is false.
 5. `summary` ≤ 280 characters; `confidence` in [0, 1].
 6. Sells only for tickers currently held.
@@ -707,7 +710,7 @@ Engine: the same decision graph, simulator, and risk engine, with an injected cl
 No look-ahead:
 
 - News filtered to `published_at <= sim_time`.
-- Graph edges filtered to `valid_from <= sim_time`. A relationship that was not known yet is not a path.
+- Graph edges filtered to `valid_from <= sim_time`. A relationship that was not known yet is not a path. An edge with null `valid_from` is excluded from backtest validation. The same edge is allowed in live validation (section 8).
 - Fills use the first bar strictly after the decision time, and not after `sim_time`.
 - A minute bar's close is used only once `t + 1 minute <= sim_time`.
 
@@ -732,7 +735,7 @@ Reproducible: the seed is stored on the run. An LLM response is cached by the ha
 
 Limitation, shown on the results page: the LLM may already know how a past event turned out, because that event can be in its training data. A backtest can look better than a live run for that reason. Prefer a window after the model's knowledge cutoff when the provider documents one. The page states the cutoff it used, or "not documented" when the provider does not.
 
-The same page states the section 7.1 survivorship caveat. The universe is today's S&P 500 membership, so names that left the index are absent. Comparisons between agents stay fair, because every agent trades that same list. Absolute returns versus SPY can look slightly optimistic. The page is Week 3 and is not built yet.
+The same page states the section 7.1 survivorship caveat. The universe is today's S&P 500 membership, so names that left the index are absent. Comparisons between agents stay fair, because every agent trades that same list. Absolute returns versus SPY can look slightly optimistic. It also states the GICS caveat: `COMPETES_WITH` edges are today's sub-industry, backdated to 2018-09-28, so a later reclassification (the March 2023 move of payments companies from Information Technology to Financials is the example) makes some edges look older than they are. That is slight look-ahead, alongside survivorship bias. Early grounded-versus-ungrounded results mostly test competitor-graph grounding, because supply-chain edges are sparse. The page is Week 3 and is not built yet.
 
 Results live in a later migration, not in 0001: `league.evaluation_runs` and `league.evaluation_results`. The run row stores the seed, the roster hash, the window, and the model cutoff note. The result row stores one config's metrics. Those tables are Week 3. Adding them now would change the table set the migration test asserts.
 
@@ -889,6 +892,8 @@ Alerts: marketdata stale > 5 min during market hours; simulator lag > 2 min.
 ## 19. Out of scope for v1
 
 Real-money trading or broker integration · options, crypto, shorting, margin · dividends · mobile native apps · non-US markets · user-written strategies · pruning or partitioning of `league.bars`.
+
+Post-Week-3 stretch goal, not built: supply-chain edges from SEC 10-K "major customers" disclosures, using the CIKs stored in `config/universe_meta.csv`. That source is what would put `SUPPLIES` and `CUSTOMER_OF` under the same coverage as the GICS competitor graph.
 
 Also out of scope, removed from this product: human leagues, invite codes, league membership, player-facing seasons, achievements, XP, levels, a trophy room, approve mode, weekly recap cards, OG images, player onboarding, a player-order UI, and a launch that needs real users. `validate_player_order` stays in the simulator and is not exposed.
 

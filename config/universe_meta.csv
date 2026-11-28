@@ -1,0 +1,522 @@
+ticker,gics_sub_industry,cik,as_of
+MMM,Industrial Conglomerates,0000066740,2026-11-28
+AOS,Building Products,0000091142,2026-11-28
+ABT,Health Care Equipment,0000001800,2026-11-28
+ABBV,Biotechnology,0001551152,2026-11-28
+ACN,IT Consulting & Other Services,0001467373,2026-11-28
+ADBE,Application Software,0000796343,2026-11-28
+AMD,Semiconductors,0000002488,2026-11-28
+AES,Independent Power Producers & Energy Traders,0000874761,2026-11-28
+AFL,Life & Health Insurance,0000004977,2026-11-28
+A,Life Sciences Tools & Services,0001090872,2026-11-28
+APD,Industrial Gases,0000002969,2026-11-28
+ABNB,"Hotels, Resorts & Cruise Lines",0001559720,2026-11-28
+AKAM,Internet Services & Infrastructure,0001086222,2026-11-28
+ALB,Specialty Chemicals,0000915913,2026-11-28
+ARE,Office REITs,0001035443,2026-11-28
+ALGN,Health Care Supplies,0001097149,2026-11-28
+ALLE,Building Products,0001579241,2026-11-28
+LNT,Electric Utilities,0000352541,2026-11-28
+ALL,Property & Casualty Insurance,0000899051,2026-11-28
+GOOGL,Interactive Media & Services,0001652044,2026-11-28
+GOOG,Interactive Media & Services,0001652044,2026-11-28
+MO,Tobacco,0000764180,2026-11-28
+AMZN,Broadline Retail,0001018724,2026-11-28
+AMCR,Paper & Plastic Packaging Products & Materials,0001748790,2026-11-28
+AEE,Multi-Utilities,0001002910,2026-11-28
+AEP,Electric Utilities,0000004904,2026-11-28
+AXP,Consumer Finance,0000004962,2026-11-28
+AIG,Multi-line Insurance,0000005272,2026-11-28
+AMT,Telecom Tower REITs,0001053507,2026-11-28
+AWK,Water Utilities,0001410636,2026-11-28
+AMP,Asset Management & Custody Banks,0000820027,2026-11-28
+AME,Electrical Components & Equipment,0001037868,2026-11-28
+AMGN,Biotechnology,0000318154,2026-11-28
+APH,Electronic Components,0000820313,2026-11-28
+ADI,Semiconductors,0000006281,2026-11-28
+AON,Insurance Brokers,0000315293,2026-11-28
+APA,Oil & Gas Exploration & Production,0001841666,2026-11-28
+APO,Asset Management & Custody Banks,0001858681,2026-11-28
+AAPL,"Technology Hardware, Storage & Peripherals",0000320193,2026-11-28
+AMAT,Semiconductor Materials & Equipment,0000006951,2026-11-28
+APP,Advertising,0001751008,2026-11-28
+APTV,Automotive Parts & Equipment,0001521332,2026-11-28
+ACGL,Property & Casualty Insurance,0000947484,2026-11-28
+ADM,Agricultural Products & Services,0000007084,2026-11-28
+ARES,Asset Management & Custody Banks,0001176948,2026-11-28
+ANET,Communications Equipment,0001596532,2026-11-28
+AJG,Insurance Brokers,0000354190,2026-11-28
+AIZ,Multi-line Insurance,0001267238,2026-11-28
+T,Integrated Telecommunication Services,0000732717,2026-11-28
+ATO,Gas Utilities,0000731802,2026-11-28
+ADSK,Application Software,0000769397,2026-11-28
+ADP,Human Resource & Employment Services,0000008670,2026-11-28
+AZO,Automotive Retail,0000866787,2026-11-28
+AVY,Paper & Plastic Packaging Products & Materials,0000008818,2026-11-28
+AXON,Aerospace & Defense,0001069183,2026-11-28
+BKR,Oil & Gas Equipment & Services,0001701605,2026-11-28
+BALL,"Metal, Glass & Plastic Containers",0000009389,2026-11-28
+BAC,Diversified Banks,0000070858,2026-11-28
+BAX,Health Care Equipment,0000010456,2026-11-28
+BDX,Health Care Equipment,0000010795,2026-11-28
+BRK.B,Multi-Sector Holdings,0001067983,2026-11-28
+BBY,Computer & Electronics Retail,0000764478,2026-11-28
+TECH,Life Sciences Tools & Services,0000842023,2026-11-28
+BIIB,Biotechnology,0000875045,2026-11-28
+BLK,Asset Management & Custody Banks,0002012383,2026-11-28
+BX,Asset Management & Custody Banks,0001393818,2026-11-28
+XYZ,Transaction & Payment Processing Services,0001512673,2026-11-28
+BE,Electrical Components & Equipment,0001664703,2026-11-28
+BNY,Asset Management & Custody Banks,0001390777,2026-11-28
+BA,Aerospace & Defense,0000012927,2026-11-28
+BKNG,"Hotels, Resorts & Cruise Lines",0001075531,2026-11-28
+BSX,Health Care Equipment,0000885725,2026-11-28
+BMY,Pharmaceuticals,0000014272,2026-11-28
+AVGO,Semiconductors,0001730168,2026-11-28
+BR,Data Processing & Outsourced Services,0001383312,2026-11-28
+BRO,Insurance Brokers,0000079282,2026-11-28
+BF.B,Distillers & Vintners,0000014693,2026-11-28
+BG,Agricultural Products & Services,0001996862,2026-11-28
+BXP,Office REITs,0001037540,2026-11-28
+CHRW,Air Freight & Logistics,0001043277,2026-11-28
+CDNS,Application Software,0000813672,2026-11-28
+CPT,Multi-Family Residential REITs,0000906345,2026-11-28
+COF,Consumer Finance,0000927628,2026-11-28
+CAH,Health Care Distributors,0000721371,2026-11-28
+CCL,"Hotels, Resorts & Cruise Lines",0000815097,2026-11-28
+CARR,Building Products,0001783180,2026-11-28
+CVNA,Automotive Retail,0001690820,2026-11-28
+CASY,Food Retail,0000726958,2026-11-28
+CAT,Construction Machinery & Heavy Transportation Equipment,0000018230,2026-11-28
+CBOE,Financial Exchanges & Data,0001374310,2026-11-28
+CBRE,Real Estate Services,0001138118,2026-11-28
+CDW,Technology Distributors,0001402057,2026-11-28
+COR,Health Care Distributors,0001140859,2026-11-28
+CNC,Managed Health Care,0001071739,2026-11-28
+CNP,Multi-Utilities,0001130310,2026-11-28
+CF,Fertilizers & Agricultural Chemicals,0001324404,2026-11-28
+CRL,Life Sciences Tools & Services,0001100682,2026-11-28
+SCHW,Investment Banking & Brokerage,0000316709,2026-11-28
+CHTR,Cable & Satellite,0001091667,2026-11-28
+CVX,Integrated Oil & Gas,0000093410,2026-11-28
+CMG,Restaurants,0001058090,2026-11-28
+CB,Property & Casualty Insurance,0000896159,2026-11-28
+CHD,Household Products,0000313927,2026-11-28
+CIEN,Communications Equipment,0000936395,2026-11-28
+CI,Health Care Services,0001739940,2026-11-28
+CINF,Property & Casualty Insurance,0000020286,2026-11-28
+CTAS,Diversified Support Services,0000723254,2026-11-28
+CSCO,Communications Equipment,0000858877,2026-11-28
+C,Diversified Banks,0000831001,2026-11-28
+CFG,Regional Banks,0000759944,2026-11-28
+CLX,Household Products,0000021076,2026-11-28
+CME,Financial Exchanges & Data,0001156375,2026-11-28
+CMS,Multi-Utilities,0000811156,2026-11-28
+KO,Soft Drinks & Non-alcoholic Beverages,0000021344,2026-11-28
+CTSH,IT Consulting & Other Services,0001058290,2026-11-28
+COHR,Electronic Components,0000820318,2026-11-28
+COIN,Financial Exchanges & Data,0001679788,2026-11-28
+CL,Household Products,0000021665,2026-11-28
+CMCSA,Cable & Satellite,0001166691,2026-11-28
+FIX,Construction & Engineering,0001035983,2026-11-28
+COP,Oil & Gas Exploration & Production,0001163165,2026-11-28
+ED,Multi-Utilities,0001047862,2026-11-28
+STZ,Distillers & Vintners,0000016918,2026-11-28
+CEG,Electric Utilities,0001868275,2026-11-28
+COO,Health Care Supplies,0000711404,2026-11-28
+CPRT,Diversified Support Services,0000900075,2026-11-28
+GLW,Electronic Components,0000024741,2026-11-28
+CPAY,Transaction & Payment Processing Services,0001175454,2026-11-28
+CSGP,Real Estate Services,0001057352,2026-11-28
+COST,Consumer Staples Merchandise Retail,0000909832,2026-11-28
+CRH,Construction Materials,0000849395,2026-11-28
+CRWD,Systems Software,0001535527,2026-11-28
+CCI,Telecom Tower REITs,0001051470,2026-11-28
+CSX,Rail Transportation,0000277948,2026-11-28
+CMI,Construction Machinery & Heavy Transportation Equipment,0000026172,2026-11-28
+CVS,Health Care Services,0000064803,2026-11-28
+DHR,Life Sciences Tools & Services,0000313616,2026-11-28
+DRI,Restaurants,0000940944,2026-11-28
+DDOG,Application Software,0001561550,2026-11-28
+DVA,Health Care Services,0000927066,2026-11-28
+DECK,Footwear,0000910521,2026-11-28
+DE,Agricultural & Farm Machinery,0000315189,2026-11-28
+DELL,"Technology Hardware, Storage & Peripherals",0001571996,2026-11-28
+DAL,Passenger Airlines,0000027904,2026-11-28
+DVN,Oil & Gas Exploration & Production,0001090012,2026-11-28
+DXCM,Health Care Equipment,0001093557,2026-11-28
+FANG,Oil & Gas Exploration & Production,0001539838,2026-11-28
+DLR,Data Center REITs,0001297996,2026-11-28
+DG,Consumer Staples Merchandise Retail,0000029534,2026-11-28
+DLTR,Consumer Staples Merchandise Retail,0000935703,2026-11-28
+D,Multi-Utilities,0000715957,2026-11-28
+DPZ,Restaurants,0001286681,2026-11-28
+DASH,Specialized Consumer Services,0001792789,2026-11-28
+DOV,Industrial Machinery & Supplies & Components,0000029905,2026-11-28
+DOW,Commodity Chemicals,0001751788,2026-11-28
+DHI,Homebuilding,0000882184,2026-11-28
+DTE,Multi-Utilities,0000936340,2026-11-28
+DUK,Electric Utilities,0001326160,2026-11-28
+DD,Industrial Conglomerates,0001666700,2026-11-28
+ETN,Electrical Components & Equipment,0001551182,2026-11-28
+EBAY,Broadline Retail,0001065088,2026-11-28
+ECHO,Wireless Telecommunication Services,0001415404,2026-11-28
+ECL,Specialty Chemicals,0000031462,2026-11-28
+EIX,Electric Utilities,0000827052,2026-11-28
+EW,Health Care Equipment,0001099800,2026-11-28
+ELV,Managed Health Care,0001156039,2026-11-28
+EME,Construction & Engineering,0000105634,2026-11-28
+EMR,Electrical Components & Equipment,0000032604,2026-11-28
+ETR,Electric Utilities,0000065984,2026-11-28
+EOG,Oil & Gas Exploration & Production,0000821189,2026-11-28
+EQT,Oil & Gas Exploration & Production,0000033213,2026-11-28
+EFX,Research & Consulting Services,0000033185,2026-11-28
+EQIX,Data Center REITs,0001101239,2026-11-28
+ERIE,Insurance Brokers,0000922621,2026-11-28
+ESS,Multi-Family Residential REITs,0000920522,2026-11-28
+EL,Personal Care Products,0001001250,2026-11-28
+EG,Reinsurance,0001095073,2026-11-28
+EVRG,Electric Utilities,0001711269,2026-11-28
+P,"Technology Hardware, Storage & Peripherals",0001474432,2026-11-28
+ES,Electric Utilities,0000072741,2026-11-28
+EXC,Electric Utilities,0001109357,2026-11-28
+EXE,Oil & Gas Exploration & Production,0000895126,2026-11-28
+EXPE,"Hotels, Resorts & Cruise Lines",0001324424,2026-11-28
+EXPD,Air Freight & Logistics,0000746515,2026-11-28
+EXR,Self-Storage REITs,0001289490,2026-11-28
+XOM,Integrated Oil & Gas,0002115436,2026-11-28
+FFIV,Communications Equipment,0001048695,2026-11-28
+FDS,Financial Exchanges & Data,0001013237,2026-11-28
+FICO,Application Software,0000814547,2026-11-28
+FAST,Trading Companies & Distributors,0000815556,2026-11-28
+FRT,Retail REITs,0000034903,2026-11-28
+FDX,Air Freight & Logistics,0001048911,2026-11-28
+FDXF,Cargo Ground Transportation,0002082247,2026-11-28
+FERG,Trading Companies & Distributors,0002011641,2026-11-28
+FIS,Transaction & Payment Processing Services,0001136893,2026-11-28
+FITB,Regional Banks,0000035527,2026-11-28
+FSLR,Semiconductors,0001274494,2026-11-28
+FE,Electric Utilities,0001031296,2026-11-28
+FISV,Transaction & Payment Processing Services,0000798354,2026-11-28
+FLEX,Electronic Manufacturing Services,0000866374,2026-11-28
+F,Automobile Manufacturers,0000037996,2026-11-28
+FTNT,Systems Software,0001262039,2026-11-28
+FTV,Industrial Machinery & Supplies & Components,0001659166,2026-11-28
+FOXA,Broadcasting,0001754301,2026-11-28
+FOX,Broadcasting,0001754301,2026-11-28
+BEN,Asset Management & Custody Banks,0000038777,2026-11-28
+FCX,Copper,0000831259,2026-11-28
+GRMN,Consumer Electronics,0001121788,2026-11-28
+IT,IT Consulting & Other Services,0000749251,2026-11-28
+GE,Aerospace & Defense,0000040545,2026-11-28
+GEHC,Health Care Equipment,0001932393,2026-11-28
+GEV,Heavy Electrical Equipment,0001996810,2026-11-28
+GEN,Systems Software,0000849399,2026-11-28
+GNRC,Heavy Electrical Equipment,0001474735,2026-11-28
+GD,Aerospace & Defense,0000040533,2026-11-28
+GIS,Packaged Foods & Meats,0000040704,2026-11-28
+GM,Automobile Manufacturers,0001467858,2026-11-28
+GPC,Distributors,0000040987,2026-11-28
+GILD,Biotechnology,0000882095,2026-11-28
+GPN,Transaction & Payment Processing Services,0001123360,2026-11-28
+GL,Life & Health Insurance,0000320335,2026-11-28
+GDDY,Internet Services & Infrastructure,0001609711,2026-11-28
+GS,Investment Banking & Brokerage,0000886982,2026-11-28
+HAL,Oil & Gas Equipment & Services,0000045012,2026-11-28
+HIG,Property & Casualty Insurance,0000874766,2026-11-28
+HAS,Leisure Products,0000046080,2026-11-28
+HCA,Health Care Facilities,0000860730,2026-11-28
+DOC,Health Care REITs,0000765880,2026-11-28
+HSIC,Health Care Distributors,0001000228,2026-11-28
+HSY,Packaged Foods & Meats,0000047111,2026-11-28
+HPE,"Technology Hardware, Storage & Peripherals",0001645590,2026-11-28
+HLT,"Hotels, Resorts & Cruise Lines",0001585689,2026-11-28
+HD,Home Improvement Retail,0000354950,2026-11-28
+HONA,Aerospace & Defense,0002089271,2026-11-28
+HON,Industrial Conglomerates,0000773840,2026-11-28
+HRL,Packaged Foods & Meats,0000048465,2026-11-28
+HST,Hotel & Resort REITs,0001070750,2026-11-28
+HWM,Aerospace & Defense,0000004281,2026-11-28
+HPQ,"Technology Hardware, Storage & Peripherals",0000047217,2026-11-28
+HUBB,Industrial Machinery & Supplies & Components,0000048898,2026-11-28
+HUM,Managed Health Care,0000049071,2026-11-28
+HBAN,Regional Banks,0000049196,2026-11-28
+HII,Aerospace & Defense,0001501585,2026-11-28
+IBM,IT Consulting & Other Services,0000051143,2026-11-28
+IEX,Industrial Machinery & Supplies & Components,0000832101,2026-11-28
+IDXX,Health Care Equipment,0000874716,2026-11-28
+ITW,Industrial Machinery & Supplies & Components,0000049826,2026-11-28
+ILMN,Life Sciences Tools & Services,0001110803,2026-11-28
+INCY,Biotechnology,0000879169,2026-11-28
+IR,Industrial Machinery & Supplies & Components,0001699150,2026-11-28
+PODD,Health Care Equipment,0001145197,2026-11-28
+INTC,Semiconductors,0000050863,2026-11-28
+IBKR,Investment Banking & Brokerage,0001381197,2026-11-28
+ICE,Financial Exchanges & Data,0001571949,2026-11-28
+IFF,Specialty Chemicals,0000051253,2026-11-28
+IP,Paper & Plastic Packaging Products & Materials,0000051434,2026-11-28
+INTU,Application Software,0000896878,2026-11-28
+ISRG,Health Care Equipment,0001035267,2026-11-28
+IVZ,Asset Management & Custody Banks,0000914208,2026-11-28
+INVH,Single-Family Residential REITs,0001687229,2026-11-28
+IQV,Life Sciences Tools & Services,0001478242,2026-11-28
+IRM,Other Specialized REITs,0001020569,2026-11-28
+JBHT,Cargo Ground Transportation,0000728535,2026-11-28
+JBL,Electronic Manufacturing Services,0000898293,2026-11-28
+JKHY,Transaction & Payment Processing Services,0000779152,2026-11-28
+J,Construction & Engineering,0000052988,2026-11-28
+JNJ,Pharmaceuticals,0000200406,2026-11-28
+JCI,Building Products,0000833444,2026-11-28
+JPM,Diversified Banks,0000019617,2026-11-28
+KDP,Soft Drinks & Non-alcoholic Beverages,0001418135,2026-11-28
+KEY,Regional Banks,0000091576,2026-11-28
+KEYS,Electronic Equipment & Instruments,0001601046,2026-11-28
+KMB,Household Products,0000055785,2026-11-28
+KIM,Retail REITs,0000879101,2026-11-28
+KMI,Oil & Gas Storage & Transportation,0001506307,2026-11-28
+KKR,Asset Management & Custody Banks,0001404912,2026-11-28
+KLAC,Semiconductor Materials & Equipment,0000319201,2026-11-28
+KHC,Packaged Foods & Meats,0001637459,2026-11-28
+KR,Food Retail,0000056873,2026-11-28
+LHX,Aerospace & Defense,0000202058,2026-11-28
+LH,Health Care Services,0000920148,2026-11-28
+LRCX,Semiconductor Materials & Equipment,0000707549,2026-11-28
+LVS,Casinos & Gaming,0001300514,2026-11-28
+LDOS,Diversified Support Services,0001336920,2026-11-28
+LEN,Homebuilding,0000920760,2026-11-28
+LII,Building Products,0001069202,2026-11-28
+LLY,Pharmaceuticals,0000059478,2026-11-28
+LIN,Industrial Gases,0001707925,2026-11-28
+LYV,Movies & Entertainment,0001335258,2026-11-28
+LMT,Aerospace & Defense,0000936468,2026-11-28
+L,Multi-line Insurance,0000060086,2026-11-28
+LOW,Home Improvement Retail,0000060667,2026-11-28
+LULU,"Apparel, Accessories & Luxury Goods",0001397187,2026-11-28
+LITE,Communications Equipment,0001633978,2026-11-28
+LYB,Specialty Chemicals,0001489393,2026-11-28
+MTB,Regional Banks,0000036270,2026-11-28
+MPC,Oil & Gas Refining & Marketing,0001510295,2026-11-28
+MAR,"Hotels, Resorts & Cruise Lines",0001048286,2026-11-28
+MRSH,Insurance Brokers,0000062709,2026-11-28
+MLM,Construction Materials,0000916076,2026-11-28
+MRVL,Semiconductors,0001835632,2026-11-28
+MAS,Building Products,0000062996,2026-11-28
+MA,Transaction & Payment Processing Services,0001141391,2026-11-28
+MKC,Packaged Foods & Meats,0000063754,2026-11-28
+MCD,Restaurants,0000063908,2026-11-28
+MCK,Health Care Distributors,0000927653,2026-11-28
+MDT,Health Care Equipment,0001613103,2026-11-28
+MRK,Pharmaceuticals,0000310158,2026-11-28
+META,Interactive Media & Services,0001326801,2026-11-28
+MET,Life & Health Insurance,0001099219,2026-11-28
+MTD,Life Sciences Tools & Services,0001037646,2026-11-28
+MGM,Casinos & Gaming,0000789570,2026-11-28
+MCHP,Semiconductors,0000827054,2026-11-28
+MU,Semiconductors,0000723125,2026-11-28
+MSFT,Systems Software,0000789019,2026-11-28
+MAA,Multi-Family Residential REITs,0000912595,2026-11-28
+MRNA,Biotechnology,0001682852,2026-11-28
+MDLZ,Packaged Foods & Meats,0001103982,2026-11-28
+MPWR,Semiconductors,0001280452,2026-11-28
+MNST,Soft Drinks & Non-alcoholic Beverages,0000865752,2026-11-28
+MCO,Financial Exchanges & Data,0001059556,2026-11-28
+MS,Investment Banking & Brokerage,0000895421,2026-11-28
+MOS,Fertilizers & Agricultural Chemicals,0001285785,2026-11-28
+MSI,Communications Equipment,0000068505,2026-11-28
+MSCI,Financial Exchanges & Data,0001408198,2026-11-28
+NDAQ,Financial Exchanges & Data,0001120193,2026-11-28
+NTAP,"Technology Hardware, Storage & Peripherals",0001002047,2026-11-28
+NFLX,Movies & Entertainment,0001065280,2026-11-28
+NEM,Gold,0001164727,2026-11-28
+NWSA,Publishing,0001564708,2026-11-28
+NWS,Publishing,0001564708,2026-11-28
+NEE,Multi-Utilities,0000753308,2026-11-28
+NKE,"Apparel, Accessories & Luxury Goods",0000320187,2026-11-28
+NI,Multi-Utilities,0001111711,2026-11-28
+NDSN,Industrial Machinery & Supplies & Components,0000072331,2026-11-28
+NSC,Rail Transportation,0000702165,2026-11-28
+NTRS,Asset Management & Custody Banks,0000073124,2026-11-28
+NOC,Aerospace & Defense,0001133421,2026-11-28
+NCLH,"Hotels, Resorts & Cruise Lines",0001513761,2026-11-28
+NRG,Independent Power Producers & Energy Traders,0001013871,2026-11-28
+NUE,Steel,0000073309,2026-11-28
+NVDA,Semiconductors,0001045810,2026-11-28
+NVR,Homebuilding,0000906163,2026-11-28
+NXPI,Semiconductors,0001413447,2026-11-28
+ORLY,Automotive Retail,0000898173,2026-11-28
+OXY,Oil & Gas Exploration & Production,0000797468,2026-11-28
+OKTA,Application Software,0001660134,2026-11-28
+ODFL,Cargo Ground Transportation,0000878927,2026-11-28
+OMC,Advertising,0000029989,2026-11-28
+ON,Semiconductors,0001097864,2026-11-28
+OKE,Oil & Gas Storage & Transportation,0001039684,2026-11-28
+ORCL,Application Software,0001341439,2026-11-28
+OTIS,Industrial Machinery & Supplies & Components,0001781335,2026-11-28
+PCAR,Construction Machinery & Heavy Transportation Equipment,0000075362,2026-11-28
+PKG,Paper & Plastic Packaging Products & Materials,0000075677,2026-11-28
+PLTR,Application Software,0001321655,2026-11-28
+PANW,Systems Software,0001327567,2026-11-28
+PH,Industrial Machinery & Supplies & Components,0000076334,2026-11-28
+PAYX,Human Resource & Employment Services,0000723531,2026-11-28
+PYPL,Transaction & Payment Processing Services,0001633917,2026-11-28
+PNR,Industrial Machinery & Supplies & Components,0000077360,2026-11-28
+PEP,Soft Drinks & Non-alcoholic Beverages,0000077476,2026-11-28
+PFE,Pharmaceuticals,0000078003,2026-11-28
+PCG,Multi-Utilities,0001004980,2026-11-28
+PM,Tobacco,0001413329,2026-11-28
+PSX,Oil & Gas Refining & Marketing,0001534701,2026-11-28
+PNW,Multi-Utilities,0000764622,2026-11-28
+PNC,Diversified Banks,0000713676,2026-11-28
+PPG,Specialty Chemicals,0000079879,2026-11-28
+PPL,Electric Utilities,0000922224,2026-11-28
+PFG,Life & Health Insurance,0001126328,2026-11-28
+PG,Personal Care Products,0000080424,2026-11-28
+PGR,Property & Casualty Insurance,0000080661,2026-11-28
+PLD,Industrial REITs,0001045609,2026-11-28
+PRU,Life & Health Insurance,0001137774,2026-11-28
+PTC,Application Software,0000857005,2026-11-28
+PEG,Electric Utilities,0000788784,2026-11-28
+PSA,Self-Storage REITs,0001393311,2026-11-28
+PHM,Homebuilding,0000822416,2026-11-28
+Q,Semiconductor Materials & Equipment,0002058873,2026-11-28
+QCOM,Semiconductors,0000804328,2026-11-28
+PWR,Construction & Engineering,0001050915,2026-11-28
+DGX,Health Care Services,0001022079,2026-11-28
+RL,"Apparel, Accessories & Luxury Goods",0001037038,2026-11-28
+RJF,Investment Banking & Brokerage,0000720005,2026-11-28
+RDDT,Interactive Media & Services,0001713445,2026-11-28
+O,Retail REITs,0000726728,2026-11-28
+REG,Retail REITs,0000910606,2026-11-28
+REGN,Biotechnology,0000872589,2026-11-28
+RF,Regional Banks,0001281761,2026-11-28
+RSG,Environmental & Facilities Services,0001060391,2026-11-28
+RMD,Health Care Equipment,0000943819,2026-11-28
+RVTY,Health Care Equipment,0000031791,2026-11-28
+HOOD,Investment Banking & Brokerage,0001783879,2026-11-28
+ROK,Electrical Components & Equipment,0001024478,2026-11-28
+ROL,Environmental & Facilities Services,0000084839,2026-11-28
+ROP,Electronic Equipment & Instruments,0000882835,2026-11-28
+ROST,Apparel Retail,0000745732,2026-11-28
+RCL,"Hotels, Resorts & Cruise Lines",0000884887,2026-11-28
+RTX,Aerospace & Defense,0000101829,2026-11-28
+SPGI,Financial Exchanges & Data,0000064040,2026-11-28
+CRM,Application Software,0001108524,2026-11-28
+SNDK,"Technology Hardware, Storage & Peripherals",0002023554,2026-11-28
+SBAC,Telecom Tower REITs,0001034054,2026-11-28
+SLB,Oil & Gas Equipment & Services,0000087347,2026-11-28
+STX,"Technology Hardware, Storage & Peripherals",0001137789,2026-11-28
+SRE,Multi-Utilities,0001032208,2026-11-28
+NOW,Systems Software,0001373715,2026-11-28
+SHW,Specialty Chemicals,0000089800,2026-11-28
+SPG,Retail REITs,0001063761,2026-11-28
+SKYD,Movies & Entertainment,0002041610,2026-11-28
+SWKS,Semiconductors,0000004127,2026-11-28
+SJM,Packaged Foods & Meats,0000091419,2026-11-28
+SW,Paper & Plastic Packaging Products & Materials,0002005951,2026-11-28
+SNA,Industrial Machinery & Supplies & Components,0000091440,2026-11-28
+SOLV,Health Care Technology,0001964738,2026-11-28
+SO,Electric Utilities,0000092122,2026-11-28
+LUV,Passenger Airlines,0000092380,2026-11-28
+SWK,Industrial Machinery & Supplies & Components,0000093556,2026-11-28
+SBUX,Restaurants,0000829224,2026-11-28
+STT,Asset Management & Custody Banks,0000093751,2026-11-28
+STLD,Steel,0001022671,2026-11-28
+STE,Health Care Equipment,0001757898,2026-11-28
+SYK,Health Care Equipment,0000310764,2026-11-28
+SMCI,"Technology Hardware, Storage & Peripherals",0001375365,2026-11-28
+SYF,Consumer Finance,0001601712,2026-11-28
+SNPS,Application Software,0000883241,2026-11-28
+SYY,Food Distributors,0000096021,2026-11-28
+TMUS,Wireless Telecommunication Services,0001283699,2026-11-28
+TROW,Asset Management & Custody Banks,0001113169,2026-11-28
+TTWO,Interactive Home Entertainment,0000946581,2026-11-28
+TPR,"Apparel, Accessories & Luxury Goods",0001116132,2026-11-28
+TRGP,Oil & Gas Storage & Transportation,0001389170,2026-11-28
+TGT,Consumer Staples Merchandise Retail,0000027419,2026-11-28
+TEL,Electronic Manufacturing Services,0001385157,2026-11-28
+TDY,Electronic Equipment & Instruments,0001094285,2026-11-28
+TER,Semiconductor Materials & Equipment,0000097210,2026-11-28
+TSLA,Automobile Manufacturers,0001318605,2026-11-28
+TXN,Semiconductors,0000097476,2026-11-28
+TPL,Oil & Gas Exploration & Production,0001811074,2026-11-28
+TXT,Aerospace & Defense,0000217346,2026-11-28
+TMO,Life Sciences Tools & Services,0000097745,2026-11-28
+TJX,Apparel Retail,0000109198,2026-11-28
+TKO,Movies & Entertainment,0001973266,2026-11-28
+TSCO,Other Specialty Retail,0000916365,2026-11-28
+TT,Building Products,0001466258,2026-11-28
+TDG,Aerospace & Defense,0001260221,2026-11-28
+TRV,Property & Casualty Insurance,0000086312,2026-11-28
+TRMB,Application Software,0000864749,2026-11-28
+TFC,Diversified Banks,0000092230,2026-11-28
+TWLO,Systems Software,0001447669,2026-11-28
+TYL,Application Software,0000860731,2026-11-28
+TSN,Packaged Foods & Meats,0000100493,2026-11-28
+USB,Diversified Banks,0000036104,2026-11-28
+UBER,Passenger Ground Transportation,0001543151,2026-11-28
+UDR,Multi-Family Residential REITs,0000074208,2026-11-28
+ULTA,Other Specialty Retail,0001403568,2026-11-28
+UNP,Rail Transportation,0000100885,2026-11-28
+UAL,Passenger Airlines,0000100517,2026-11-28
+UPS,Air Freight & Logistics,0001090727,2026-11-28
+URI,Trading Companies & Distributors,0001067701,2026-11-28
+UNH,Managed Health Care,0000731766,2026-11-28
+UHS,Health Care Facilities,0000352915,2026-11-28
+VLO,Oil & Gas Refining & Marketing,0001035002,2026-11-28
+VEEV,Health Care Technology,0001393052,2026-11-28
+VTR,Health Care REITs,0000740260,2026-11-28
+VLTO,Environmental & Facilities Services,0001967680,2026-11-28
+VRSN,Internet Services & Infrastructure,0001014473,2026-11-28
+VRSK,Research & Consulting Services,0001442145,2026-11-28
+VZ,Integrated Telecommunication Services,0000732712,2026-11-28
+VRTX,Biotechnology,0000875320,2026-11-28
+VRT,Electrical Components & Equipment,0001674101,2026-11-28
+VTRS,Pharmaceuticals,0001792044,2026-11-28
+VICI,Hotel & Resort REITs,0001705696,2026-11-28
+V,Transaction & Payment Processing Services,0001403161,2026-11-28
+VST,Electric Utilities,0001692819,2026-11-28
+VMRK,Multi-Family Residential REITs,0000906107,2026-11-28
+VMC,Construction Materials,0001396009,2026-11-28
+VYLR,Agricultural Products & Services,0002128626,2026-11-28
+WRB,Property & Casualty Insurance,0000011544,2026-11-28
+GWW,Industrial Machinery & Supplies & Components,0000277135,2026-11-28
+WAB,Construction Machinery & Heavy Transportation Equipment,0000943452,2026-11-28
+WMT,Consumer Staples Merchandise Retail,0000104169,2026-11-28
+DIS,Movies & Entertainment,0001744489,2026-11-28
+WM,Environmental & Facilities Services,0000823768,2026-11-28
+WAT,Life Sciences Tools & Services,0001000697,2026-11-28
+WEC,Electric Utilities,0000783325,2026-11-28
+WFC,Diversified Banks,0000072971,2026-11-28
+WELL,Health Care REITs,0000766704,2026-11-28
+WST,Health Care Supplies,0000105770,2026-11-28
+WDC,"Technology Hardware, Storage & Peripherals",0000106040,2026-11-28
+WY,Timber REITs,0000106535,2026-11-28
+WSM,Homefurnishing Retail,0000719955,2026-11-28
+WMB,Oil & Gas Storage & Transportation,0000107263,2026-11-28
+WTW,Insurance Brokers,0001140536,2026-11-28
+WDAY,Application Software,0001327811,2026-11-28
+WYNN,Casinos & Gaming,0001174922,2026-11-28
+XEL,Multi-Utilities,0000072903,2026-11-28
+XYL,Industrial Machinery & Supplies & Components,0001524472,2026-11-28
+YUM,Restaurants,0001041061,2026-11-28
+ZBRA,Electronic Equipment & Instruments,0000877212,2026-11-28
+ZBH,Health Care Equipment,0001136869,2026-11-28
+ZTS,Pharmaceuticals,0001555280,2026-11-28
+SPY,,,2026-11-28
+QQQ,,,2026-11-28
+DIA,,,2026-11-28
+IWM,,,2026-11-28
+XLK,,,2026-11-28
+XLF,,,2026-11-28
+XLE,,,2026-11-28
+XLV,,,2026-11-28
+XLI,,,2026-11-28
+XLY,,,2026-11-28
+XLP,,,2026-11-28
+XLU,,,2026-11-28
+XLB,,,2026-11-28
+XLRE,,,2026-11-28
+XLC,,,2026-11-28
+SMH,,,2026-11-28
+TAN,,,2026-11-28
+ICLN,,,2026-11-28
