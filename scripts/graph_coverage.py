@@ -44,12 +44,26 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ids = entity_ids_for(session, [item.ticker for item in listings])
         themes = theme_tickers([item.ticker for item in listings])
+        supported = ("supported",)
+        print("GICS only (supported)")
+        gics = coverage_report(
+            session,
+            listings,
+            ids,
+            themes=themes,
+            review_path=Path(args.review),
+            statuses=supported,
+            gics_only=True,
+        )
+        print(gics.render())
+        print("GICS plus supported news")
         report = coverage_report(
             session,
             listings,
             ids,
             themes=themes,
             review_path=Path(args.review),
+            statuses=supported,
         )
         print(report.render())
         return 0

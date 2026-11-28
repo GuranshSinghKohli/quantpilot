@@ -41,9 +41,12 @@ from app.league.news_edges import (
     NewsHit,
     apply_article,
     load_cache,
+    quarantine_news_backfill,
     read_review_labels,
+    reextract_stored,
     run_backfill,
     short_excerpt,
+    write_precision_sample,
     write_review_sample,
 )
 from app.league.universe import Listing
@@ -450,9 +453,34 @@ def test_news_backfill_cache_skips_a_finished_ticker(db: Session, tmp_path: Path
     )
     assert client.calls == 1
     assert first["edges"] == 1
-    assert review.is_file()
+    # One article is a candidate, so the relationship sample is not written.
+    assert not review.is_file()
     stored = load_cache(cache)
     assert stored["tickers"]["QZAA"]["done"] is True
+    article = stored["articles"]["cache-1"]
+    assert article["title"] == "Alpha supplies Beta"
+    assert article["summary"] == "Alpha supplies Beta with parts."
+    assert article["published_at"].startswith("2026-06-02T14:00:00")
+    assert article["tickers"] == ["QZAA", "QZBB"]
+    from app.domain.enums import CandidateStatus
+    from app.domain.models import RelationshipCandidateRecord
+
+    pending = db.scalars(
+        select(RelationshipCandidateRecord).where(
+            RelationshipCandidateRecord.relationship_type == "SUPPLIES",
+            RelationshipCandidateRecord.from_entity_id == plan.entity_ids["QZAA"],
+        )
+    ).all()
+    assert len(pending) == 1
+    assert pending[0].status == CandidateStatus.PENDING.value
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(Relationship)
+            .where(Relationship.relationship_type == "SUPPLIES")
+        )
+        == 0
+    )
     second = run_backfill(
         db,
         client,
@@ -466,7 +494,14 @@ def test_news_backfill_cache_skips_a_finished_ticker(db: Session, tmp_path: Path
     )
     assert client.calls == 1
     assert second["edges"] == 0
-    assert _counts(db)[5] >= 1
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(Relationship)
+            .where(Relationship.relationship_type == "SUPPLIES")
+        )
+        == 0
+    )
 
 
 def test_theme_merge_is_idempotent():
@@ -491,3 +526,196 @@ def test_theme_merge_is_idempotent():
 
     _merged, missing = apply_themes(members, entity_ids, cypher=missing_node)
     assert missing == 2
+
+
+def _loose_cue(
+    db: Session,
+    subject,
+    obj,
+    relationship_type: str,
+    excerpt: str,
+    url: str,
+    created_at: datetime,
+    published: datetime,
+):
+    from app.domain.enums import EvidenceStance, EvidenceType, RelationshipType, SourceType
+    from app.domain.schemas import EvidenceIn, RelationshipEvidenceIn, RelationshipIn, SourceIn
+    from app.repositories.relationships import link_evidence, upsert_relationship
+    from app.repositories.sources import add_evidence, upsert_source
+
+    source, _created = upsert_source(
+        db,
+        SourceIn(
+            source_type=SourceType.NEWS,
+            url=url,
+            retrieved_at=WHEN,
+            content_text=excerpt,
+            publisher="Investing.com",
+            title="wire",
+            published_at=published,
+        ),
+    )
+    evidence, _created = add_evidence(
+        db,
+        source.id,
+        EvidenceIn(
+            excerpt=excerpt,
+            extraction_method="cue",
+            extracted_at=WHEN,
+            evidence_type=EvidenceType.DOCUMENT_EXCERPT,
+            locator={"cue": "legacy"},
+        ),
+    )
+    edge, _created = upsert_relationship(
+        db,
+        RelationshipIn(
+            subject_entity_id=subject,
+            relationship_type=RelationshipType(relationship_type),
+            object_entity_id=obj,
+            observed_at=WHEN,
+            confidence=0.7,
+            valid_from=published,
+        ),
+    )
+    link_evidence(
+        db,
+        edge.id,
+        RelationshipEvidenceIn(evidence_id=evidence.id, stance=EvidenceStance.SUPPORTS),
+    )
+    edge.created_at = created_at
+    edge.confidence = 0.7
+    db.flush()
+    return edge
+
+
+def test_reextract_retracts_loose_cues_and_promotes_two_articles(db: Session, tmp_path: Path):
+    from app.domain.enums import CandidateStatus, RelationshipStatus
+    from app.domain.models import RelationshipCandidateRecord
+
+    listings = [
+        _listing("QZAA", "League News Alpha"),
+        _listing("QZBB", "League News Beta"),
+    ]
+    metas = [
+        _meta("QZAA", "Semiconductors", "9000000601"),
+        _meta("QZBB", "Semiconductors", "9000000602"),
+    ]
+    plan = _seed(db, listings, metas)
+    subject = plan.entity_ids["QZAA"]
+    obj = plan.entity_ids["QZBB"]
+    supplies = _loose_cue(
+        db,
+        subject,
+        obj,
+        "SUPPLIES",
+        "League News Alpha supplies wafers to League News Beta.",
+        "https://example.test/loose-supply-1",
+        WHEN,
+        PUBLISHED,
+    )
+    _loose_cue(
+        db,
+        subject,
+        obj,
+        "SUPPLIES",
+        "Alpha supplies Beta under a longer contract.",
+        "https://example.test/loose-supply-2",
+        WHEN,
+        EARLIER,
+    )
+    invested = _loose_cue(
+        db,
+        subject,
+        obj,
+        "INVESTED_IN",
+        "Investing.com investors discuss League News Alpha and League News Beta.",
+        "https://example.test/loose-invest",
+        WHEN,
+        PUBLISHED,
+    )
+    develops = _loose_cue(
+        db,
+        subject,
+        obj,
+        "DEVELOPS",
+        "League News Alpha develops League News Beta.",
+        "https://example.test/fixture-develops",
+        datetime(2026, 9, 27, tzinfo=timezone.utc),
+        PUBLISHED,
+    )
+    partner = _loose_cue(
+        db,
+        subject,
+        obj,
+        "PARTNERED_WITH",
+        "League News Alpha partnered with League News Beta.",
+        "https://example.test/loose-partner",
+        WHEN,
+        PUBLISHED,
+    )
+    gics = db.scalars(
+        select(Relationship).where(
+            Relationship.relationship_type == "COMPETES_WITH",
+            Relationship.subject_entity_id == subject,
+            Relationship.object_entity_id == obj,
+        )
+    ).one()
+    assert gics.status == RelationshipStatus.SUPPORTED.value
+    since = datetime(2026, 11, 28, tzinfo=timezone.utc)
+    retracted = quarantine_news_backfill(db, since=since)
+    assert retracted["SUPPLIES"] == 1
+    assert retracted["INVESTED_IN"] == 1
+    assert retracted["PARTNERED_WITH"] == 1
+    assert "DEVELOPS" not in retracted
+    assert "COMPETES_WITH" not in retracted
+    db.refresh(supplies)
+    db.refresh(invested)
+    db.refresh(develops)
+    db.refresh(gics)
+    assert supplies.status == RelationshipStatus.RETRACTED.value
+    assert invested.status == RelationshipStatus.RETRACTED.value
+    assert develops.status == RelationshipStatus.SUPPORTED.value
+    assert gics.status == RelationshipStatus.SUPPORTED.value
+    assert gics.valid_from == GICS_VALID_FROM
+    assert gics.confidence == 0.4
+
+    result = reextract_stored(db, since=since, when=WHEN)
+    db.refresh(supplies)
+    db.refresh(invested)
+    db.refresh(partner)
+    db.refresh(gics)
+    assert supplies.status == RelationshipStatus.SUPPORTED.value
+    assert supplies.valid_from == EARLIER
+    assert supplies.confidence == 0.85
+    assert invested.status == RelationshipStatus.RETRACTED.value
+    assert partner.status == RelationshipStatus.RETRACTED.value
+    assert gics.confidence == 0.4
+    assert gics.valid_from == GICS_VALID_FROM
+    assert result["dropped"] == 1
+    assert result["supported"] == 1
+    pending = db.scalars(
+        select(RelationshipCandidateRecord).where(
+            RelationshipCandidateRecord.relationship_type == "PARTNERED_WITH"
+        )
+    ).all()
+    assert len(pending) == 1
+    assert pending[0].status == CandidateStatus.PENDING.value
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(RelationshipCandidateRecord)
+            .where(RelationshipCandidateRecord.relationship_type == "INVESTED_IN")
+        )
+        == 0
+    )
+    once = _counts(db)
+    again = reextract_stored(db, since=since, when=WHEN)
+    assert _counts(db) == once
+    assert again["supported"] == 0
+    db.refresh(supplies)
+    assert supplies.status == RelationshipStatus.SUPPORTED.value
+    review = tmp_path / "news_edge_review.csv"
+    assert write_precision_sample(review, result["review_rows"]) >= 1
+    text = review.read_text(encoding="utf-8")
+    assert "label" in text.splitlines()[0]
+    assert "Investing.com investors" not in text

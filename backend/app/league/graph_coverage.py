@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.domain.models import Relationship
 from app.graph.errors import GraphUnavailable
 from app.graph.store import run_cypher
-from app.league.graph_seed import TRADE_TYPES
+from app.league.graph_seed import GICS_VALID_FROM, TRADE_TYPES
 from app.league.news_edges import read_review_labels
 from app.league.universe import Listing
 
@@ -120,6 +120,8 @@ def coverage_report(
     *,
     themes: set[str] | None,
     review_path: Path | None = None,
+    statuses: tuple[str, ...] | None = None,
+    gics_only: bool = False,
 ) -> Coverage:
     ids = list(entity_ids.values())
     edges: list[Relationship] = []
@@ -138,7 +140,15 @@ def coverage_report(
     by_type: Counter[str] = Counter()
     neighbors: dict[object, set[object]] = defaultdict(set)
     present = 0
+    kept_edges = 0
     for edge in edges:
+        if statuses is not None and edge.status not in statuses:
+            continue
+        if gics_only and not (
+            edge.relationship_type == "COMPETES_WITH" and edge.valid_from == GICS_VALID_FROM
+        ):
+            continue
+        kept_edges += 1
         by_type[edge.relationship_type] += 1
         if edge.valid_from is not None:
             present += 1
@@ -178,7 +188,7 @@ def coverage_report(
         median_degree=float(median),
         hubs=tuple(hubs[:10]),
         valid_from_present=present,
-        valid_from_total=len(edges),
+        valid_from_total=kept_edges,
         theme_members=None if themes is None else theme_hit,
         precision=precision,
     )

@@ -1,13 +1,18 @@
 """News-derived relationship edges from Massive articles.
 
-The cue list is the one in app.graph.candidates. Co-mention is not an edge.
-There is no LLM call. valid_from is the earliest supporting article's
-published_at. A GICS COMPETES_WITH edge is left at 2018-09-28 when an article
-also says the companies compete. The article is still stored as evidence.
+The cue list for a new article is the directed patterns in news_extract.
+Co-mention is not an edge. There is no LLM call. valid_from is the earliest
+supporting article's published_at. A GICS COMPETES_WITH edge is left at
+2018-09-28 when an article also says the companies compete.
 
-The cache is gitignored. A re-run skips articles already in it. The review
-file is a sample of 30 edges for a person to label. It stores a short excerpt,
-not the article body.
+A news edge is supported only with two independent articles, or with one
+article already at NEWS_PROMOTE_CONFIDENCE. One cue article stays a candidate.
+The normal backfill still skips a finished ticker. --reextract reads stored
+excerpts and does not call Massive.
+
+The cache is gitignored. A newly fetched article stores title, summary,
+published_at, and tickers so a later rule change does not need another fetch.
+The review file stores a short excerpt, not the article body.
 """
 
 from __future__ import annotations
@@ -15,27 +20,60 @@ from __future__ import annotations
 import csv
 import json
 import random
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.domain.enums import EvidenceType, ProvenanceKind, RelationshipType, SourceType
-from app.domain.models import Company, EvidenceRecord, Relationship, Source
-from app.domain.schemas import EvidenceIn, SourceIn
-from app.graph.candidates import _CUES, evidence_explicitly_states
+from app.domain.enums import (
+    CandidateStatus,
+    EvidenceStance,
+    EvidenceType,
+    ProvenanceKind,
+    RelationshipStatus,
+    RelationshipType,
+    SourceType,
+)
+from app.domain.models import (
+    Company,
+    EvidenceRecord,
+    Relationship,
+    RelationshipCandidateRecord,
+    RelationshipEvidence,
+    Source,
+)
+from app.domain.schemas import EvidenceIn, RelationshipEvidenceIn, RelationshipIn, SourceIn
+from app.graph.candidates import (
+    CandidateProposal,
+    RelationshipCandidateService,
+    _CUES,
+    evidence_explicitly_states,
+)
+from app.graph.errors import EvidenceInsufficient
 from app.graph.resolve import EntityRef
-from app.graph.service import RelationshipCandidate, persist_relationship
 from app.league.graph_seed import GICS_VALID_FROM
+from app.league.news_extract import (
+    NEWS_CUE_CONFIDENCE,
+    NEWS_DEGREE_CAP,
+    NEWS_PROMOTE_ARTICLES,
+    NEWS_PROMOTE_CONFIDENCE,
+    CompanyMention,
+    DirectedCue,
+    SupportGroup,
+    assign_supported,
+    extract_directed,
+)
 from app.pipeline.sources.base import SourceItem
 from app.pipeline.sources.massive import NEWS_PATH, MassiveNewsAdapter
+from app.repositories.relationships import link_evidence, upsert_relationship
 from app.repositories.sources import add_evidence, upsert_source
 
-NEWS_CONFIDENCE = 0.7
 EXCERPT_LIMIT = 240
 REVIEW_SAMPLE = 30
+REVIEW_PER_TYPE = 30
 REVIEW_SEED = 20261128
 PAGE_CAP = 30
 # One article that names more names than this is a wrap-up, not a relationship.
@@ -59,6 +97,16 @@ _REVIEW_COLUMNS = (
     "cue",
     "excerpt",
     "article_url",
+    "label",
+)
+_PRECISION_COLUMNS = (
+    "from_ticker",
+    "to_ticker",
+    "relationship_type",
+    "cue",
+    "excerpt",
+    "article_url",
+    "status",
     "label",
 )
 
@@ -195,6 +243,22 @@ def fetch_ticker_page(
     return hits, nxt
 
 
+def _mention_for(company: Company) -> CompanyMention:
+    tickers: list[str] = []
+    if company.ticker:
+        tickers.append(company.ticker)
+    for ticker in company.tickers or []:
+        if ticker and ticker not in tickers:
+            tickers.append(ticker)
+    return CompanyMention(tickers=tuple(tickers), legal_name=company.legal_name or "")
+
+
+def _companies_by_ticker(db: Session, entity_ids: dict[str, object]) -> dict[str, Company]:
+    rows = db.scalars(select(Company).where(Company.entity_id.in_(list(entity_ids.values())))).all()
+    by_id = {row.entity_id: row for row in rows}
+    return {ticker: by_id[entity_id] for ticker, entity_id in entity_ids.items() if entity_id in by_id}
+
+
 def apply_article(
     db: Session,
     article: NewsHit,
@@ -202,17 +266,38 @@ def apply_article(
     *,
     when: datetime,
 ) -> str:
-    """Write at most one edge per universe pair. Returns a short status."""
+    """Record directed cues. One article stays a candidate. Returns a short status."""
     names = [ticker for ticker in article.tickers if ticker in entity_ids]
     unique = list(dict.fromkeys(names))
     if len(unique) > MAX_TICKERS_ON_ARTICLE:
         return "wide"
+    if len(unique) < 2:
+        return "single"
     text = f"{article.title}. {article.summary}".strip()
-    matched = matching_type(text)
-    if matched is None or len(unique) < 2:
-        return "comention" if len(unique) >= 2 else "single"
-    relationship_type, cue = matched
-    excerpt = short_excerpt(text, cue)
+    companies = _companies_by_ticker(db, entity_ids)
+    matches: list[tuple[object, object, DirectedCue]] = []
+    for index, left in enumerate(unique):
+        for right in unique[index + 1 :]:
+            if entity_ids[left] == entity_ids[right]:
+                continue
+            if left not in companies or right not in companies:
+                continue
+            found = extract_directed(
+                text,
+                _mention_for(companies[left]),
+                _mention_for(companies[right]),
+                publisher=article.publisher,
+            )
+            if found is None:
+                continue
+            subject, obj = (entity_ids[left], entity_ids[right]) if found.subject_is_left else (
+                entity_ids[right],
+                entity_ids[left],
+            )
+            matches.append((subject, obj, found))
+    if not matches:
+        return "comention"
+    excerpt = short_excerpt(text, matches[0][2].cue)
     if not excerpt or not article.url:
         return "skip"
     source, _created = upsert_source(
@@ -235,33 +320,65 @@ def apply_article(
             extraction_method="cue",
             extracted_at=when,
             evidence_type=EvidenceType.DOCUMENT_EXCERPT,
-            locator={"cue": cue, "article_id": article.article_id},
+            locator={"cue": matches[0][2].cue, "article_id": article.article_id, "strict": True},
         ),
     )
-    wrote = 0
-    for index, left in enumerate(unique):
-        for right in unique[index + 1 :]:
-            if entity_ids[left] == entity_ids[right]:
-                continue
-            _write_pair(
-                db,
-                left_id=entity_ids[left],
-                right_id=entity_ids[right],
-                relationship_type=relationship_type,
-                source_id=source.id,
-                evidence_id=evidence.id,
-                published_at=article.published_at,
-                when=when,
-            )
-            wrote += 1
-    return f"edges {wrote}"
+    for subject, obj, found in matches:
+        _record_pair(
+            db,
+            subject_id=subject,
+            object_id=obj,
+            relationship_type=found.relationship_type,
+            source_id=source.id,
+            evidence_id=evidence.id,
+            published_at=article.published_at,
+            when=when,
+        )
+    return f"edges {len(matches)}"
 
 
-def _write_pair(
+def _is_gics(edge: Relationship | None) -> bool:
+    return (
+        edge is not None
+        and edge.relationship_type == RelationshipType.COMPETES_WITH.value
+        and edge.valid_from == GICS_VALID_FROM
+    )
+
+
+def _news_degree(db: Session) -> dict[object, int]:
+    """Undirected neighbor counts for supported news edges. GICS is not included."""
+    neighbors: dict[object, set[object]] = defaultdict(set)
+    edges = db.scalars(
+        select(Relationship).where(Relationship.status == RelationshipStatus.SUPPORTED.value)
+    ).all()
+    for edge in edges:
+        if _is_gics(edge):
+            continue
+        if edge.confidence is None or edge.confidence < NEWS_PROMOTE_CONFIDENCE:
+            continue
+        neighbors[edge.subject_entity_id].add(edge.object_entity_id)
+        neighbors[edge.object_entity_id].add(edge.subject_entity_id)
+    return {entity_id: len(others) for entity_id, others in neighbors.items()}
+
+
+def _support_sources(db: Session, subject_id, relationship_type: str, object_id) -> set:
+    rows = db.execute(
+        select(RelationshipCandidateRecord.source_id, Source.published_at)
+        .join(Source, Source.id == RelationshipCandidateRecord.source_id)
+        .where(
+            RelationshipCandidateRecord.from_entity_id == subject_id,
+            RelationshipCandidateRecord.relationship_type == relationship_type,
+            RelationshipCandidateRecord.to_entity_id == object_id,
+        )
+    ).all()
+    return {source_id for source_id, _published in rows}
+
+
+def _record_pair(
     db: Session,
     *,
-    left_id,
-    right_id,
+    subject_id,
+    object_id,
     relationship_type: RelationshipType,
     source_id,
     evidence_id,
@@ -270,46 +387,154 @@ def _write_pair(
 ) -> None:
     existing = db.scalars(
         select(Relationship).where(
-            Relationship.subject_entity_id == left_id,
+            Relationship.subject_entity_id == subject_id,
             Relationship.relationship_type == relationship_type.value,
-            Relationship.object_entity_id == right_id,
+            Relationship.object_entity_id == object_id,
         )
     ).first()
     # The GICS baseline stays at 2018-09-28. News evidence may attach, and
     # the confidence of that baseline is not raised by a cue.
-    if (
-        existing is not None
-        and relationship_type == RelationshipType.COMPETES_WITH
-        and existing.valid_from == GICS_VALID_FROM
-    ):
-        from app.domain.schemas import RelationshipEvidenceIn
-        from app.domain.enums import EvidenceStance
-        from app.repositories.relationships import link_evidence
-
+    if _is_gics(existing):
         link_evidence(
             db,
             existing.id,
             RelationshipEvidenceIn(evidence_id=evidence_id, stance=EvidenceStance.SUPPORTS),
         )
         return
-    edge, _created = persist_relationship(
+    _propose_candidate(
         db,
-        RelationshipCandidate(
-            from_entity=EntityRef(entity_id=left_id),
+        subject_id=subject_id,
+        object_id=object_id,
+        relationship_type=relationship_type,
+        source_id=source_id,
+        evidence_id=evidence_id,
+        when=when,
+    )
+    sources = _support_sources(db, subject_id, relationship_type.value, object_id)
+    degree = _news_degree(db)
+    if len(sources) < NEWS_PROMOTE_ARTICLES:
+        return
+    if degree.get(subject_id, 0) >= NEWS_DEGREE_CAP or degree.get(object_id, 0) >= NEWS_DEGREE_CAP:
+        return
+    stamps = db.execute(
+        select(Source.published_at)
+        .join(RelationshipCandidateRecord, RelationshipCandidateRecord.source_id == Source.id)
+        .where(
+            RelationshipCandidateRecord.from_entity_id == subject_id,
+            RelationshipCandidateRecord.relationship_type == relationship_type.value,
+            RelationshipCandidateRecord.to_entity_id == object_id,
+        )
+    ).all()
+    known = [stamp for (stamp,) in stamps if stamp is not None]
+    earliest = min(known) if known else published_at
+    evidence_ids = db.scalars(
+        select(RelationshipCandidateRecord.evidence_id).where(
+            RelationshipCandidateRecord.from_entity_id == subject_id,
+            RelationshipCandidateRecord.relationship_type == relationship_type.value,
+            RelationshipCandidateRecord.to_entity_id == object_id,
+        )
+    ).all()
+    _promote_edge(
+        db,
+        subject_id=subject_id,
+        object_id=object_id,
+        relationship_type=relationship_type,
+        published_at=earliest,
+        evidence_ids=list(evidence_ids),
+        when=when,
+    )
+
+
+def _propose_candidate(
+    db: Session,
+    *,
+    subject_id,
+    object_id,
+    relationship_type: RelationshipType,
+    source_id,
+    evidence_id,
+    when: datetime,
+) -> RelationshipCandidateRecord | None:
+    service = RelationshipCandidateService()
+    try:
+        row, _created = service.propose(
+            db,
+            CandidateProposal(
+                from_entity=EntityRef(entity_id=subject_id),
+                relationship_type=relationship_type,
+                to_entity=EntityRef(entity_id=object_id),
+                source_id=source_id,
+                evidence_id=evidence_id,
+                confidence=NEWS_CUE_CONFIDENCE,
+                provenance_kind=ProvenanceKind.OBSERVED,
+            ),
+        )
+    except EvidenceInsufficient:
+        return None
+    return row
+
+
+def _promote_edge(
+    db: Session,
+    *,
+    subject_id,
+    object_id,
+    relationship_type: RelationshipType,
+    published_at: datetime,
+    evidence_ids: list,
+    when: datetime,
+) -> Relationship:
+    """Reopen a retracted news edge only because the promotion rule passed."""
+    existing = db.scalars(
+        select(Relationship).where(
+            Relationship.subject_entity_id == subject_id,
+            Relationship.relationship_type == relationship_type.value,
+            Relationship.object_entity_id == object_id,
+        )
+    ).first()
+    if _is_gics(existing):
+        return existing
+    edge, _created = upsert_relationship(
+        db,
+        RelationshipIn(
+            subject_entity_id=subject_id,
             relationship_type=relationship_type,
-            to_entity=EntityRef(entity_id=right_id),
-            source_id=source_id,
-            evidence_id=evidence_id,
-            confidence=NEWS_CONFIDENCE,
-            valid_from=published_at,
-            provenance_kind=ProvenanceKind.OBSERVED,
+            object_entity_id=object_id,
             observed_at=when,
+            confidence=NEWS_PROMOTE_CONFIDENCE,
+            valid_from=published_at,
         ),
     )
-    owned = edge.confidence is not None and abs(edge.confidence - NEWS_CONFIDENCE) < 1e-6
-    if owned and (edge.valid_from is None or published_at < edge.valid_from):
-        edge.valid_from = published_at
+    if edge.status == RelationshipStatus.RETRACTED.value:
+        edge.status = RelationshipStatus.ASSERTED.value
         db.flush()
+    for evidence_id in evidence_ids:
+        link_evidence(
+            db,
+            edge.id,
+            RelationshipEvidenceIn(evidence_id=evidence_id, stance=EvidenceStance.SUPPORTS),
+        )
+    edge.status = RelationshipStatus.SUPPORTED.value
+    edge.confidence = NEWS_PROMOTE_CONFIDENCE
+    if edge.valid_from is None or published_at < edge.valid_from:
+        edge.valid_from = published_at
+    edge.provenance_kind = ProvenanceKind.OBSERVED.value
+    db.flush()
+    rows = db.scalars(
+        select(RelationshipCandidateRecord).where(
+            RelationshipCandidateRecord.from_entity_id == subject_id,
+            RelationshipCandidateRecord.relationship_type == relationship_type.value,
+            RelationshipCandidateRecord.to_entity_id == object_id,
+        )
+    ).all()
+    for row in rows:
+        if row.status == CandidateStatus.REJECTED.value:
+            continue
+        row.status = CandidateStatus.ACCEPTED.value
+        row.accepted_relationship_id = edge.id
+        row.reviewed_at = when
+    db.flush()
+    return edge
 
 
 def review_rows(db: Session) -> list[dict[str, str]]:
@@ -396,6 +621,295 @@ def read_review_labels(path: Path) -> tuple[int, int, int] | None:
     return correct, incorrect, unlabeled
 
 
+def write_precision_sample(path: Path, rows: list[dict[str, str]]) -> int:
+    """Up to 30 kept edges per type. A file that already has labels is left alone."""
+    if path.is_file():
+        labels = read_review_labels(path)
+        if labels is not None and (labels[0] or labels[1]):
+            return 0
+    if not rows:
+        return 0
+    by_type: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_type[row["relationship_type"]].append(row)
+    picker = random.Random(REVIEW_SEED)
+    chosen: list[dict[str, str]] = []
+    for relationship_type in sorted(by_type):
+        group = by_type[relationship_type]
+        if len(group) > REVIEW_PER_TYPE:
+            group = picker.sample(group, REVIEW_PER_TYPE)
+        chosen.extend(group)
+    chosen.sort(key=lambda row: (row["relationship_type"], row["from_ticker"], row["to_ticker"]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(_PRECISION_COLUMNS), lineterminator="\n")
+        writer.writeheader()
+        for row in chosen:
+            writer.writerow({column: row.get(column, "") for column in _PRECISION_COLUMNS})
+    temporary.replace(path)
+    return len(chosen)
+
+
+def relationship_status_counts(db: Session) -> list[tuple[str, str, int]]:
+    rows = db.execute(
+        select(Relationship.relationship_type, Relationship.status, func.count())
+        .group_by(Relationship.relationship_type, Relationship.status)
+        .order_by(Relationship.relationship_type, Relationship.status)
+    ).all()
+    return [(str(kind), str(status), int(count)) for kind, status, count in rows]
+
+
+def _has_strict_evidence(db: Session, relationship_id) -> bool:
+    locators = db.scalars(
+        select(EvidenceRecord.locator)
+        .join(RelationshipEvidence, RelationshipEvidence.evidence_id == EvidenceRecord.id)
+        .where(RelationshipEvidence.relationship_id == relationship_id)
+    ).all()
+    return any(isinstance(locator, dict) and locator.get("strict") is True for locator in locators)
+
+
+def quarantine_news_backfill(db: Session, *, since: datetime) -> dict[str, int]:
+    """Retract cue edges created at or after `since`.
+
+    `retracted` is the status that stays non-supported while the old evidence
+    is still attached. `asserted` would be recomputed to `supported`.
+    GICS baseline edges and edges already marked strict are left alone.
+    """
+    rows = db.scalars(
+        select(Relationship)
+        .join(RelationshipEvidence, RelationshipEvidence.relationship_id == Relationship.id)
+        .join(EvidenceRecord, EvidenceRecord.id == RelationshipEvidence.evidence_id)
+        .where(
+            EvidenceRecord.extraction_method == "cue",
+            Relationship.created_at >= since,
+            Relationship.status == RelationshipStatus.SUPPORTED.value,
+        )
+    ).all()
+    retracted: dict[str, int] = defaultdict(int)
+    seen: set = set()
+    for edge in rows:
+        if edge.id in seen or _is_gics(edge) or _has_strict_evidence(db, edge.id):
+            seen.add(edge.id)
+            continue
+        seen.add(edge.id)
+        edge.status = RelationshipStatus.RETRACTED.value
+        retracted[edge.relationship_type] += 1
+    db.flush()
+    return dict(retracted)
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def reextract_stored(db: Session, *, since: datetime, when: datetime) -> dict:
+    """Apply the strict cues to stored excerpts. Does not fetch.
+
+    An old edge is kept when an excerpt still states that same direction.
+    Two independent articles, under the degree cap, become supported.
+    Every other kept statement stays a pending candidate.
+    """
+    edges = db.scalars(
+        select(Relationship)
+        .join(RelationshipEvidence, RelationshipEvidence.relationship_id == Relationship.id)
+        .join(EvidenceRecord, EvidenceRecord.id == RelationshipEvidence.evidence_id)
+        .where(
+            EvidenceRecord.extraction_method == "cue",
+            Relationship.created_at >= since,
+            Relationship.status == RelationshipStatus.RETRACTED.value,
+        )
+    ).all()
+    by_id: dict = {}
+    for edge in edges:
+        if _is_gics(edge):
+            continue
+        by_id[edge.id] = edge
+    if not by_id:
+        return {
+            "considered": 0,
+            "matched": 0,
+            "dropped": 0,
+            "supported": 0,
+            "candidates": 0,
+            "supported_by_type": {},
+            "candidate_by_type": {},
+            "review_rows": [],
+        }
+    entity_ids = {edge.subject_entity_id for edge in by_id.values()} | {
+        edge.object_entity_id for edge in by_id.values()
+    }
+    companies = {
+        row.entity_id: row
+        for row in db.scalars(select(Company).where(Company.entity_id.in_(entity_ids))).all()
+    }
+    linked = db.execute(
+        select(RelationshipEvidence.relationship_id, EvidenceRecord, Source)
+        .join(EvidenceRecord, EvidenceRecord.id == RelationshipEvidence.evidence_id)
+        .join(Source, Source.id == EvidenceRecord.source_id)
+        .where(
+            RelationshipEvidence.relationship_id.in_(list(by_id)),
+            EvidenceRecord.extraction_method == "cue",
+        )
+    ).all()
+    groups: dict[tuple, dict] = {}
+    matched: set = set()
+    for relationship_id, evidence, source in linked:
+        edge = by_id.get(relationship_id)
+        if edge is None:
+            continue
+        left = companies.get(edge.subject_entity_id)
+        right = companies.get(edge.object_entity_id)
+        if left is None or right is None:
+            continue
+        found = extract_directed(
+            evidence.excerpt,
+            _mention_for(left),
+            _mention_for(right),
+            publisher=source.publisher or "",
+        )
+        if found is None:
+            continue
+        if not evidence_explicitly_states(evidence.excerpt, found.relationship_type, "cue"):
+            continue
+        if found.subject_is_left:
+            subject_id, object_id = edge.subject_entity_id, edge.object_entity_id
+        else:
+            subject_id, object_id = edge.object_entity_id, edge.subject_entity_id
+        if found.subject_is_left and found.relationship_type.value == edge.relationship_type:
+            matched.add(edge.id)
+        evidence.locator = {**(evidence.locator or {}), "strict": True, "cue": found.cue}
+        key = (subject_id, found.relationship_type.value, object_id)
+        bucket = groups.setdefault(key, {})
+        bucket[source.id] = {
+            "evidence_id": evidence.id,
+            "published_at": _aware(source.published_at),
+            "excerpt": evidence.excerpt,
+            "url": source.url,
+            "cue": found.cue,
+        }
+    db.flush()
+    matched_evidence = {
+        item["evidence_id"] for sources in groups.values() for item in sources.values()
+    }
+    scanned_evidence = {evidence.id for _relationship_id, evidence, _source in linked}
+    stale_ids = scanned_evidence - matched_evidence
+    if stale_ids:
+        service = RelationshipCandidateService()
+        stale = db.scalars(
+            select(RelationshipCandidateRecord).where(
+                RelationshipCandidateRecord.status == CandidateStatus.PENDING.value,
+                RelationshipCandidateRecord.evidence_id.in_(stale_ids),
+            )
+        ).all()
+        for row in stale:
+            service.reject(db, row.id)
+    support_groups: list[SupportGroup] = []
+    for (subject_id, relationship_type, object_id), sources in groups.items():
+        stamps = [item["published_at"] for item in sources.values() if item["published_at"] is not None]
+        support_groups.append(
+            SupportGroup(
+                subject=str(subject_id),
+                object=str(object_id),
+                relationship_type=relationship_type,
+                articles=len(sources),
+                valid_from=min(stamps) if stamps else when,
+                confidence=NEWS_CUE_CONFIDENCE,
+            )
+        )
+    existing = {str(entity_id): count for entity_id, count in _news_degree(db).items()}
+    kept, held = assign_supported(support_groups, existing_degree=defaultdict(int, existing))
+    kept_keys = {(group.subject, group.relationship_type, group.object) for group in kept}
+    for (subject_id, relationship_type, object_id), sources in groups.items():
+        relationship = RelationshipType(relationship_type)
+        for item in sources.values():
+            _propose_candidate(
+                db,
+                subject_id=subject_id,
+                object_id=object_id,
+                relationship_type=relationship,
+                source_id=_source_id_for(db, item["evidence_id"]),
+                evidence_id=item["evidence_id"],
+                when=when,
+            )
+        key = (str(subject_id), relationship_type, str(object_id))
+        if key not in kept_keys:
+            continue
+        existing = db.scalars(
+            select(Relationship).where(
+                Relationship.subject_entity_id == subject_id,
+                Relationship.relationship_type == relationship_type,
+                Relationship.object_entity_id == object_id,
+            )
+        ).first()
+        if _is_gics(existing):
+            kept_keys.discard(key)
+            continue
+        stamps = [item["published_at"] for item in sources.values() if item["published_at"] is not None]
+        _promote_edge(
+            db,
+            subject_id=subject_id,
+            object_id=object_id,
+            relationship_type=relationship,
+            published_at=min(stamps) if stamps else when,
+            evidence_ids=[item["evidence_id"] for item in sources.values()],
+            when=when,
+        )
+    review: list[dict[str, str]] = []
+    for (subject_id, relationship_type, object_id), sources in groups.items():
+        item = next(iter(sources.values()))
+        left = _ticker_of(db, subject_id)
+        right = _ticker_of(db, object_id)
+        if not left or not right:
+            continue
+        status = (
+            "supported"
+            if (str(subject_id), relationship_type, str(object_id)) in kept_keys
+            else "pending"
+        )
+        review.append(
+            {
+                "from_ticker": left,
+                "to_ticker": right,
+                "relationship_type": relationship_type,
+                "cue": item["cue"],
+                "excerpt": item["excerpt"],
+                "article_url": item["url"],
+                "status": status,
+                "label": "",
+            }
+        )
+    supported_by: dict[str, int] = defaultdict(int)
+    candidate_by: dict[str, int] = defaultdict(int)
+    for group in kept:
+        key = (group.subject, group.relationship_type, group.object)
+        if key in kept_keys:
+            supported_by[group.relationship_type] += 1
+        else:
+            candidate_by[group.relationship_type] += 1
+    for group in held:
+        candidate_by[group.relationship_type] += 1
+    return {
+        "considered": len(by_id),
+        "matched": len(matched),
+        "dropped": len(by_id) - len(matched),
+        "supported": sum(supported_by.values()),
+        "candidates": sum(candidate_by.values()),
+        "supported_by_type": dict(supported_by),
+        "candidate_by_type": dict(candidate_by),
+        "review_rows": review,
+    }
+
+
+def _source_id_for(db: Session, evidence_id):
+    evidence = db.get(EvidenceRecord, evidence_id)
+    if evidence is None:
+        raise ValueError("evidence disappeared during re-extract")
+    return evidence.source_id
+
+
 def run_backfill(
     db: Session,
     client,
@@ -427,7 +941,14 @@ def run_backfill(
                 if hit.article_id in cache["articles"]:
                     continue
                 status = apply_article(db, hit, entity_ids, when=when)
-                cache["articles"][hit.article_id] = {"ticker": ticker, "status": status}
+                cache["articles"][hit.article_id] = {
+                    "ticker": ticker,
+                    "status": status,
+                    "title": hit.title,
+                    "summary": hit.summary,
+                    "published_at": hit.published_at.isoformat(),
+                    "tickers": list(hit.tickers),
+                }
                 articles += 1
                 if status.startswith("edges"):
                     page_edges += int(status.split()[-1])

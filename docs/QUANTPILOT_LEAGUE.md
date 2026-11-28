@@ -540,6 +540,8 @@ The graph that is actually projected uses QuantPilot's names. Company identity i
 
 Every relationship should carry `valid_from` (when it was first known) so a backtest can ignore a relationship that was not yet known (section 11). An edge whose `valid_from` is null is excluded from backtest validation and allowed in live validation. GICS `COMPETES_WITH` edges use `valid_from` 2018-09-28, confidence 0.4, and `provenance_kind` OBSERVED. They are today's classification, backdated. Reclassifications after that date, including the March 2023 move of payments companies from Information Technology to Financials, make some edges look older than they are. That adds slight look-ahead to a backtest, alongside the section 7.1 survivorship bias. Early grounded results mostly test competitor-graph grounding, because supply-chain edges from news are sparse.
 
+A news edge is usable on a path only when its status is `supported`. One cue article is a `relationship_candidates` row at confidence 0.55 and does not support the edge. Two independent articles, or one article whose confidence is already at least 0.85, promote it. Supported news degree is capped at 8 neighbors per company; GICS degree is not part of that cap. The cue has to be a whole-word pattern that names both companies in the same sentence (`Alpha supplies Beta`, `NVIDIA is a customer of TSMC`). Publisher boilerplate such as `Investing.com` and the word `investors` is ignored. A 240-character stored excerpt can cut off a true sentence. That misses an edge. It does not invent one. The 2026-11-28 re-extract of the tickers already fetched is complete under these stricter rules, because a sentence the new rules accept was also a sentence the old substring rules accepted. Edges that fail the new rules stay `retracted`. The gitignored cache `.cache/news_edges.json` stores each newly fetched article's title, summary, `published_at`, and tickers so a later rule change does not refetch. That cache is never committed.
+
 ### 8.3 Impact events (enrichment extension)
 
 For each enriched news item the PySpark job:
@@ -710,7 +712,7 @@ Engine: the same decision graph, simulator, and risk engine, with an injected cl
 No look-ahead:
 
 - News filtered to `published_at <= sim_time`.
-- Graph edges filtered to `valid_from <= sim_time`. A relationship that was not known yet is not a path. An edge with null `valid_from` is excluded from backtest validation. The same edge is allowed in live validation (section 8).
+- Graph edges filtered to `valid_from <= sim_time` and status `supported`. A relationship that was not known yet is not a path. An edge with null `valid_from` is excluded from backtest validation. The same edge is allowed in live validation (section 8). A `retracted` news edge and a pending candidate are not paths. The results page states the section 8.2 GICS caveat, including the backdated sub-industry and the 240-character excerpts that can miss a news edge.
 - Fills use the first bar strictly after the decision time, and not after `sim_time`.
 - A minute bar's close is used only once `t + 1 minute <= sim_time`.
 
