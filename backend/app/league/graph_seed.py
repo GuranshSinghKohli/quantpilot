@@ -69,6 +69,17 @@ THEME_IDS = (
     "ecommerce",
     "social_media",
     "banks",
+    "healthcare_services",
+    "industrials",
+    "consumer_staples",
+    "utilities",
+    "real_estate",
+    "materials",
+    "financials",
+    "consumer_discretionary",
+    "communication_services",
+    "technology",
+    "broad_market",
 )
 
 
@@ -145,6 +156,8 @@ def load_theme_rules(path: Path) -> tuple[ThemeRule, ...]:
             actual = ", ".join(found) if found else "(none)"
             raise ValueError(f"theme columns must be {', '.join(expected)}; found {actual}")
         rules: list[ThemeRule] = []
+        seen: set[tuple[str, str, str]] = set()
+        sub_owner: dict[str, str] = {}
         for raw in reader:
             theme_id = (raw["theme_id"] or "").strip()
             sub = (raw["gics_sub_industry"] or "").strip()
@@ -153,6 +166,15 @@ def load_theme_rules(path: Path) -> tuple[ThemeRule, ...]:
                 raise ValueError(f"unknown theme id: {theme_id}")
             if bool(sub) == bool(ticker):
                 raise ValueError(f"theme row for {theme_id} needs a sub-industry or a ticker, not both")
+            identity = (theme_id, sub, ticker)
+            if identity in seen:
+                raise ValueError(f"duplicate theme row: {theme_id}")
+            seen.add(identity)
+            if sub:
+                owner = sub_owner.get(sub)
+                if owner is not None:
+                    raise ValueError(f"duplicate sub-industry {sub}: {owner}")
+                sub_owner[sub] = theme_id
             rules.append(ThemeRule(theme_id, sub, ticker))
     if not rules:
         raise ValueError(f"theme map is empty: {path}")

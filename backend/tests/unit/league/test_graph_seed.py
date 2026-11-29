@@ -36,6 +36,8 @@ from app.league.graph_seed import (
     plan_companies,
 )
 from app.league.local_url import LeagueDatabaseRefused
+from app.league.universe import load_universe
+from app.league.universe_meta import load_meta
 from app.league.news_edges import (
     EXCERPT_LIMIT,
     NewsHit,
@@ -59,7 +61,10 @@ from app.league.universe_meta import (
 from app.repositories.entities import get_or_create_company
 
 _HTML = Path(__file__).resolve().parents[2] / "fixtures" / "sp500_wikipedia.html"
-_THEMES = Path(__file__).resolve().parents[4] / "config" / "themes.csv"
+_CONFIG = Path(__file__).resolve().parents[4] / "config"
+_THEMES = _CONFIG / "themes.csv"
+_UNIVERSE = _CONFIG / "universe.csv"
+_META = _CONFIG / "universe_meta.csv"
 WHEN = datetime(2026, 11, 28, 15, 0, tzinfo=timezone.utc)
 PUBLISHED = datetime(2026, 6, 2, 14, 0, tzinfo=timezone.utc)
 EARLIER = datetime(2026, 5, 1, 14, 0, tzinfo=timezone.utc)
@@ -150,7 +155,60 @@ def test_large_sub_industry_degree_is_capped_and_a_small_one_is_complete():
 def test_checked_in_theme_map_covers_the_spec_ids():
     rules = load_theme_rules(_THEMES)
     assert set(THEME_IDS) == {rule.theme_id for rule in rules}
-    assert len(THEME_IDS) == 15
+    assert len(THEME_IDS) == 26
+
+
+def test_every_named_sub_industry_maps_to_one_theme_and_covers_ninety_percent():
+    rules = load_theme_rules(_THEMES)
+    universe = {item.ticker for item in load_universe(_UNIVERSE).listings}
+    meta = load_meta(_META)
+    named = {row.gics_sub_industry for row in meta if row.gics_sub_industry}
+    mapped = {rule.gics_sub_industry for rule in rules if rule.gics_sub_industry}
+    assert named <= mapped
+    by_sub: dict[str, set[str]] = {}
+    blank: set[str] = set()
+    for row in meta:
+        if row.gics_sub_industry:
+            by_sub.setdefault(row.gics_sub_industry, set()).add(row.ticker)
+        else:
+            blank.add(row.ticker)
+    covered: set[str] = set()
+    explicit = {rule.ticker for rule in rules if rule.ticker}
+    for rule in rules:
+        if rule.gics_sub_industry:
+            covered |= by_sub.get(rule.gics_sub_industry, set())
+        elif rule.ticker in universe:
+            covered.add(rule.ticker)
+    assert blank <= explicit
+    assert len(covered & universe) / len(universe) >= 0.90
+
+
+def test_theme_map_rejects_unknown_and_duplicate_rows(tmp_path: Path):
+    unknown = tmp_path / "unknown.csv"
+    unknown.write_text(
+        "theme_id,gics_sub_industry,ticker\nnot_a_theme,Semiconductors,\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="unknown theme id"):
+        load_theme_rules(unknown)
+    repeated = tmp_path / "repeated.csv"
+    repeated.write_text(
+        "theme_id,gics_sub_industry,ticker\n"
+        "banks,Diversified Banks,\n"
+        "banks,Diversified Banks,\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="duplicate theme row"):
+        load_theme_rules(repeated)
+    shared = tmp_path / "shared.csv"
+    shared.write_text(
+        "theme_id,gics_sub_industry,ticker\n"
+        "banks,Diversified Banks,\n"
+        "financials,Diversified Banks,\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="duplicate sub-industry"):
+        load_theme_rules(shared)
 
 
 def test_meta_file_keeps_the_universe_csv_and_leaves_etfs_blank(tmp_path: Path):
