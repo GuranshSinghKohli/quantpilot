@@ -364,6 +364,28 @@ services:
       retries: 24
       start_period: 20s
 
+  # League path tests only. Own volume, port, and password. Not the developer
+  # graph (:7687) and not the research graph-test (:17687). The password is
+  # the same constant as tests/unit/league/league_neo4j.py. It is not in .env.
+  neo4j-league:
+    profiles: ["league-graph"]
+    image: neo4j:5.26.2-community
+    environment:
+      NEO4J_AUTH: neo4j/quantpilot-league-test-only
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+    ports:
+      - "7478:7474"
+      - "7688:7687"
+    volumes:
+      - quantpilot_neo4j_league:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
   prometheus:
     profiles: ["observability"]
     image: prom/prometheus:v2.55.1
@@ -384,3 +406,4 @@ volumes:
   quantpilot_kafka:
   quantpilot_neo4j:
   quantpilot_neo4j_test:
+  quantpilot_neo4j_league:

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.domain.models import Relationship
 from app.graph.errors import GraphUnavailable
 from app.graph.store import run_cypher
+from app.league.graph_dates import GraphDateError, as_graph_instant
 from app.league.graph_seed import GICS_VALID_FROM, TRADE_TYPES
 from app.league.news_edges import read_review_labels
 from app.league.universe import Listing
@@ -40,6 +41,8 @@ class Coverage:
     valid_from_total: int
     theme_members: int | None
     precision: tuple[int, int, int] | None
+    instant_edges: int = 0
+    instant_bad: int = 0
 
     def render(self) -> str:
         trade_pct = _pct(self.with_trade_edge, self.universe)
@@ -77,6 +80,9 @@ class Coverage:
             lines.append(
                 f"in a theme: {self.theme_members} ({_pct(self.theme_members, self.universe)})"
             )
+        lines.append(
+            f"graph instants: {self.instant_edges} edges, bad {self.instant_bad}"
+        )
         if self.precision is None:
             lines.append("news-edge precision: no review file")
         else:
@@ -137,6 +143,7 @@ def coverage_report(
                 )
             ).all()
         )
+    audit_instants([(edge.valid_from, edge.valid_to) for edge in edges])
     by_type: Counter[str] = Counter()
     neighbors: dict[object, set[object]] = defaultdict(set)
     present = 0
@@ -191,7 +198,49 @@ def coverage_report(
         valid_from_total=kept_edges,
         theme_members=None if themes is None else theme_hit,
         precision=precision,
+        instant_edges=len(edges),
+        instant_bad=0,
     )
+
+
+def audit_instants(pairs: list[tuple[object, object]]) -> None:
+    """Refuse a trade-path instant that is not null or one of the two strings.
+
+    A failure stops the caller. The value is not compared as a string.
+    """
+    bad = 0
+    first = ""
+    for valid_from, valid_to in pairs:
+        for label, value in (("valid_from", valid_from), ("valid_to", valid_to)):
+            try:
+                as_graph_instant(value)  # type: ignore[arg-type]
+            except GraphDateError as exc:
+                bad += 1
+                if not first:
+                    first = f"{label}: {exc}"
+    if bad:
+        raise GraphDateError(
+            f"{bad} trade-path instants are not YYYY-MM-DD or "
+            f"YYYY-MM-DDTHH:MM:SS+00:00; not comparing them as strings. First: {first}"
+        )
+
+
+def audit_neo4j_trade_instants(cypher=run_cypher) -> tuple[int, int]:
+    """Read trade-path instants from Neo4j. Returns (edges, bad). Raises on a bad value."""
+    rows = cypher(
+        """
+        MATCH ()-[r]->()
+        WHERE type(r) IN $types
+        RETURN properties(r) AS props
+        """,
+        {"types": list(TRADE)},
+    )
+    pairs = []
+    for row in rows:
+        props = row.get("props") or {}
+        pairs.append((props.get("valid_from"), props.get("valid_to")))
+    audit_instants(pairs)
+    return len(pairs), 0
 
 
 def entity_ids_for(db: Session, tickers: list[str]) -> dict[str, object]:

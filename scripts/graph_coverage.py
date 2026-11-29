@@ -18,7 +18,12 @@ _BACKEND = Path(__file__).resolve().parents[1] / "backend"
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
-from app.league.graph_coverage import coverage_report, entity_ids_for, theme_tickers  # noqa: E402
+from app.league.graph_coverage import (  # noqa: E402
+    audit_neo4j_trade_instants,
+    coverage_report,
+    entity_ids_for,
+    theme_tickers,
+)
 from app.league.graph_seed import open_dev_session  # noqa: E402
 from app.league.universe import load_universe  # noqa: E402
 
@@ -44,6 +49,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ids = entity_ids_for(session, [item.ticker for item in listings])
         themes = theme_tickers([item.ticker for item in listings])
+        if themes is None:
+            print("graph instants: unavailable")
+        else:
+            edges, bad = audit_neo4j_trade_instants()
+            print(f"graph instants: {edges} edges, bad {bad}")
         supported = ("supported",)
         print("GICS only (supported)")
         gics = coverage_report(
