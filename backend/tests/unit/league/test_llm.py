@@ -170,6 +170,47 @@ def test_provider_is_chosen_from_the_model_id() -> None:
     assert result.max_tokens == 1024
 
 
+def test_seed_is_sent_when_the_provider_accepts_it() -> None:
+    router = Script([_ok()])
+    client, _tracer = _client("openai/gpt-4o-mini", router)
+    client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=Answer,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+        seed=7,
+    )
+    assert router.calls[0].body["seed"] == 7
+
+    direct = Script([_ok(provider="openai")])
+    client, _tracer = _client("openai:gpt-4o-mini", direct)
+    client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=Answer,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+        seed=7,
+    )
+    assert direct.calls[0].body["seed"] == 7
+
+    local = Script([_ok(provider="ollama")])
+    client, _tracer = _client("ollama:llama3.1", local, keys={})
+    client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=Answer,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+        seed=7,
+    )
+    assert "seed" not in local.calls[0].body
+
+
 def test_openrouter_pin_is_sent_and_a_different_provider_is_recorded(caplog) -> None:
     caplog.set_level(logging.WARNING)
     script = Script([_ok(provider="Groq")])

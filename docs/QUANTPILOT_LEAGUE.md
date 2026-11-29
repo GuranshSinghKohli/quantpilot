@@ -249,6 +249,8 @@ Sources
 | `events.impact` | event_id | `{event_id, news_id, root_ticker, impact_score, affected:[{ticker, path_id, hops}]}` | league scorer → scheduler |
 | `agent.cycle` | agent_id | `{agent_id, cycle_id, trigger: "scheduled"\|"event", event_id?}` | scheduler → agent-worker |
 | `orders.proposed` | portfolio_id | `{order_id, portfolio_id, ticker, side, notional_usd, source: "agent", rationale_id}` | agent-worker → simulator |
+
+The shipped fill path is `process_order` in `backend/app/league/sim/process.py`. It reads `league.orders` and `league.bars`. It does not consume `orders.proposed`, and it does not read `orders.kafka_published`. The cycle inserts the order with that flag false, publishes, then sets the flag. A false flag is republished. A fill does not wait for the flag.
 | `orders.filled` | portfolio_id | `{order_id, fill_price, qty, filled_at}` | simulator → api (WebSocket fan-out) |
 
 Keying by `portfolio_id` keeps all orders for one portfolio in order on one partition. The `events.impact` key is the UUID5 of the news id (`backend/app/league/impact.py`). A retry sends that same key and the same body. A consumer dedupes on `event_id`.
@@ -313,7 +315,8 @@ league.orders           (id UUID PK, portfolio_id FK, ticker TEXT, side TEXT CHE
                          rationale_id UUID NULL FK rationales,
                          CHECK (source <> 'agent' OR rationale_id IS NOT NULL),
                          cycle_id UUID NULL,
-                         created_at TIMESTAMPTZ, game_time TIMESTAMPTZ)
+                         created_at TIMESTAMPTZ, game_time TIMESTAMPTZ,
+                         kafka_published BOOLEAN NOT NULL DEFAULT false)
 league.fills            (id UUID PK, order_id FK UNIQUE, price NUMERIC(14,4) CHECK (price > 0),
                          qty NUMERIC(18,6) CHECK (qty > 0),
                          slippage_bps NUMERIC(6,2), bar_time TIMESTAMPTZ, filled_at TIMESTAMPTZ)
@@ -340,7 +343,16 @@ league.agent_cycles     (id UUID PK, agent_id FK, trigger TEXT, event_id TEXT NU
                          proposals_made INT DEFAULT 0, proposals_rejected INT DEFAULT 0,
                          proposals_dropped INT DEFAULT 0,
                          rejection_reasons JSONB DEFAULT '[]', drop_reasons JSONB DEFAULT '[]',
-                         error TEXT NULL)
+                         error TEXT NULL,
+                         prompt_version TEXT NOT NULL DEFAULT '',
+                         cutoff_flag TEXT NULL
+                            CHECK (cutoff_flag IS NULL OR cutoff_flag IN
+                               ('ok', 'window_before_cutoff', 'not_documented')),
+                         shadow_results JSONB NOT NULL DEFAULT '[]',
+                         attempts INT NOT NULL DEFAULT 0 CHECK (attempts >= 0 AND attempts <= 2),
+                         first_attempt_rejects JSONB NOT NULL DEFAULT '[]',
+                         is_hold BOOLEAN NOT NULL DEFAULT false,
+                         UNIQUE (agent_id, event_id) WHERE event_id IS NOT NULL)
 league.impact_events    (id UUID PK, news_article_id TEXT UNIQUE,
                          root_ticker TEXT, score NUMERIC(4,3) CHECK (score >= 0 AND score <= 1),
                          affected JSONB, published_at TIMESTAMPTZ, created_at TIMESTAMPTZ,
@@ -368,7 +380,7 @@ league.bars             (ticker TEXT, t TIMESTAMPTZ,
 
 A non-system rationale must have at least one news id, and none of those ids may be null or blank. Postgres enforces that with `system OR (cardinality(news_ids) > 0 AND array_position(news_ids, NULL) IS NULL AND NOT ('' = ANY(news_ids)))`. That check stays. An ungrounded agent is non-system, so it still has to cite real news ids. `grounding=false` does not relax it.
 
-`ck_rationales_graph_or_system` is `system OR grounding = false OR jsonb_array_length(graph_path) > 0`. `grounding` defaults to true, so a row that omits the flag still needs a non-empty path when `system` is false. A stop-loss (`system=true`) may have an empty path. An ungrounded rationale (`grounding=false`) may have an empty path. Checking each edge against Neo4j is `backend/app/league/paths.py` (step 2.3), and only when `grounding` is true. The insert path that writes the rationale is step 2.4. `validated = true` on an agent rationale is also an application rule. The UI labels system trades "Auto stop-loss" and does not draw a graph for them.
+`ck_rationales_graph_or_system` is `system OR grounding = false OR jsonb_array_length(graph_path) > 0`. `grounding` defaults to true, so a row that omits the flag still needs a non-empty path when `system` is false. A stop-loss (`system=true`) may have an empty path. An ungrounded rationale (`grounding=false`) may have an empty path. Checking each edge against Neo4j is `backend/app/league/paths.py` (step 2.3), and only when `grounding` is true. The decision cycle in `backend/app/league/cycle.py` writes the rationale, copies `grounding` from the agent, and stores each hop's `relationship_id` on `graph_path`. `validated = true` on an agent rationale is also an application rule. The cycle never sets `system`. The UI labels system trades "Auto stop-loss" and does not draw a graph for them.
 
 `agent_cycles.finished_at` is nullable while the cycle is running. `tokens_in`, `tokens_out`, `proposals_made`, `proposals_rejected`, and `proposals_dropped` default to 0. `cost_status` defaults to `unknown`, and `cost_usd` is null for that status. A reported or priced cost stores the amount, including a measured 0. `latency_ms` is null until the cycle finishes. `rejection_reasons` and `drop_reasons` default to `'[]'`. The text arrays `interests`, `excluded_tickers`, `excluded_sectors`, and `news_ids` default to `'{}'`. `agents.llm_model` defaults to `'unconfigured'`. `agents.grounding_enabled` defaults to true.
 
@@ -392,7 +404,7 @@ Invariants enforced by application code, not by a constraint:
 - Only the stop-loss path sets `rationales.system = true`. Week 2.
 - Each `graph_path` element is a real Neo4j edge. Week 2, and only when `grounding` is true.
 - The arena calls `require_configured_model` before a cycle. `llm_model` of `'unconfigured'` or blank raises `UnconfiguredModel`. The database default is allowed as a stored value. The scheduler is Week 2. The gate is tested now.
-- A rationale's `grounding` flag equals that agent's `grounding_enabled`. The database does not check this. The Week 2 path that inserts rationales does, and that path gets the test. It is not built yet.
+- A rationale's `grounding` flag equals that agent's `grounding_enabled`. The database does not check this. `run_event_cycle` copies `agents.grounding_enabled` onto the rationale, and the cycle tests cover that insert.
 
 ### 6.2 Arena columns in 0001
 
@@ -594,7 +606,7 @@ class CycleState(BaseModel):
     event_id: str | None
     config: AgentConfig              # style, risk_level, llm_model, grounding_enabled, interests, exclusions
     portfolio: PortfolioSnapshot     # cash, positions with current prices, equity
-    news: list[NewsItem]             # last 24h, filtered to interest subgraph, published_at <= game_time
+    news: list[NewsItem]             # published_at <= game_time and within 72h, capped at 20
     paths: list[GraphPath]           # candidate second-order paths from Neo4j
     proposals: list[OrderProposal] = []
     validation_errors: list[str] = []
@@ -603,12 +615,12 @@ class CycleState(BaseModel):
 
 | Node | Type | What it does |
 | --- | --- | --- |
-| `gather_context` | Code | Loads config, portfolio, prices (Redis), and news (Postgres/Kafka store). Caps: 20 news items. When `grounding_enabled` is true, also loads up to 15 candidate paths (Cypher), each starting at a company mentioned in that news. When it is false, `paths` is empty and no Cypher query runs. |
+| `gather_context` | Code | Loads config, the portfolio once, and marks from `latest_known_prices` (a bar timestamped t is known only once `t + 1 minute <= game_time`). News is `league.impact_events` with `published_at <= game_time` and within 72 hours, capped at 20. When `grounding_enabled` is true, also loads up to 15 candidate paths, each starting at a company mentioned in that news. When it is false, `paths` is empty and no path query runs. News text is placed between `NEWS_DATA_BEGIN` and `NEWS_DATA_END` and the prompt tells the model that block is data. |
 | `analyze_second_order` | LLM | Given news + paths, writes a short analysis of which companies are likely helped/hurt and why. |
 | `propose_orders` | LLM (structured output) | Returns JSON only, matching `OrderProposal[]` (below). May return an empty list ("hold"). |
-| `validate_rationale` | Code | Checks every proposal (rules below). On failure, sends errors back to `propose_orders` once (`MAX_RETRIES = 1`). |
+| `validate_rationale` | Code | Checks every proposal. Attempt 1 records the first failing reason of each proposal and sends the retryable reasons back once (`MAX_RETRIES = 1`). `return_unavailable` drops that proposal and is not retried. On attempt 2, invalid proposals are dropped one by one and valid ones go on to risk. |
 | `risk_check` | Code | Applies section 9 limits; resizes or drops orders. The LLM never decides final size. |
-| `submit_orders` | Code | Writes `rationales` + `orders` on the actual portfolio and publishes `orders.proposed`. The rationale's `grounding` flag copies `grounding_enabled`. The arena does not write a ghost portfolio. |
+| `submit_orders` | Code | One transaction updates the cycle and inserts `rationales` + `orders` on the actual portfolio. `orders.kafka_published` stays false until `orders.proposed` is published, then it is set. The rationale's `grounding` flag copies `grounding_enabled`. The arena does not write a ghost portfolio. The fill engine reads the order from Postgres and does not wait for Kafka. |
 
 `OrderProposal` schema (LLM output):
 
@@ -646,7 +658,7 @@ The parentheses are required. `AND` binds tighter than `OR`, and without them an
 5. `summary` ≤ 280 characters; `confidence` in [0, 1].
 6. Sells only for tickers currently held.
 
-A proposal that fails after the retry is dropped and logged (`agent_cycles.error`). No trade without a validated rationale.
+Attempt 1 stores every proposal's `shadow_link` result (`linked`, `unlinked`, or `unknown`) with `attempt = 1`, for both twins, including a grounded proposal whose own path check failed. `unknown` means Neo4j was down. It is not stored as `unlinked`. A missing return drops that proposal with no retry. Attempt 2 drops each remaining invalid proposal and sends the valid ones through the risk engine. The cycle status is `failed` only when attempt 2 leaves no valid proposal and the response is not an empty-list hold. An empty list on either attempt is a hold (`is_hold`). No order is written without a validated rationale. The cycle row stores `attempts`, `first_attempt_rejects`, `prompt_version`, and, on a backtest, `cutoff_flag`.
 
 ### 8.5 Style behavior
 
@@ -663,7 +675,7 @@ A proposal that fails after the retry is dropped and logged (`agent_cycles.error
 - The call is `LeagueLLMClient.generate_structured` in `backend/app/league/llm.py`. It returns parsed JSON, tokens in, tokens out, cost, latency, and the provider that served the call. Temperature is 0.2. `max_tokens` comes from `config/llm_prices.csv` (1024 on every current candidate row). A model with no row uses that same 1024 default.
 - The roster column is the model id, and the id picks the provider. `openai/gpt-4o-mini` and any other `provider/model` slug go to OpenRouter (`OPENROUTER_API_KEY`). `openai:gpt-4o-mini` goes to OpenAI directly (`OPENAI_API_KEY`). `ollama:llama3.1` goes to a local Ollama (`OLLAMA_BASE_URL`, default `http://127.0.0.1:11434`). `require_configured_model` still refuses `'unconfigured'` and a blank id. A bare id with no slash and no prefix is refused. Keys are read from the environment and are not logged.
 - `config/llm_prices.csv` lists candidate models. It is not the roster, and the client has no default model. Each row has the pinned-endpoint price per million tokens, `training_cutoff` with its source, `max_tokens`, `provider_order`, `allow_fallbacks=false`, and `quantizations` when the pinned endpoint publishes one. OpenRouter requests send that pin. A response whose provider is not the first pin is still returned, and it is logged as a warning. The call records the provider the response names.
-- Cost is `reported` when the provider returns `usage.cost` (OpenRouter does), `priced` from the row when it does not, and `unknown` when neither exists. Unknown is that word in the log. It is not stored as 0. Migration 0002 stores the status on `agent_cycles.cost_status`, and `cost_usd` is null when the status is `unknown`. The cycle writer is a later step and writes the pair.
+- Cost is `reported` when the provider returns `usage.cost` (OpenRouter does), `priced` from the row when it does not, and `unknown` when neither exists. Unknown is that word in the log. It is not stored as 0. Migration 0002 stores the status on `agent_cycles.cost_status`, and `cost_usd` is null when the status is `unknown`. The decision cycle writes that pair. Both attempts count. If either attempt is `unknown`, the cycle is `unknown` and `cost_usd` is null. OpenRouter and OpenAI direct receive the same `seed` for both twins. Ollama does not receive a seed field.
 - Per-agent daily token budget (`AGENT_DAILY_TOKEN_BUDGET`, default 60k). The check is `tokens_used >= budget` before the call, so the agent holds at the cap. One call that already started can still finish, and its output is capped by `max_tokens`. The client does not add up the day itself. The cycle passes the tokens already used. 429 and 5xx retry with backoff. A timeout raises `error_type=timeout`. Malformed JSON raises `error_type=malformed` and is not retried inside the client. The cycle retries that once, then gives up.
 - A span is written when LangSmith or OpenTelemetry is configured, with `cycle_id` and `agent_id`. With neither configured, the span is a no-op. The prompt on the span is scrubbed of the API key.
 - Every cycle logs tokens, cost, latency, proposals made, proposals rejected by validation (with reasons), and proposals dropped by risk (with reasons). Section 17. Those columns are on `agent_cycles` in migration 0001.
@@ -757,7 +769,7 @@ Every config in the roster is run on that same window. The stored row per config
 
 `validation_reject_rate` = proposals failing any validation rule / proposals made. It is reported for grounded agents only. Those failures are blocked, so the order is not submitted.
 
-`unsupported_claim_rate` is comparable across grounded and ungrounded agents. The lab runs shadow validation on every proposal in both modes. Grounded agents are blocked when a check fails. Ungrounded agents are only recorded. A proposal is unsupported when any cited news id is missing, published after the decision time, or older than 72 hours, or when none of the cited news mentions the traded ticker or a company linked to it in Neo4j within 3 hops. The 72-hour news check is the decision cycle (step 2.4). The graph half is `shadow_link` in `backend/app/league/paths.py`. It starts at the news companies and walks the five trade-path types for 1 to 3 hops, with the same direction rules and the same date filter as path validation. It does not use `shortestPath`: a shorter retracted edge would hide a longer supported path. The walk is a bounded variable-length match ordered by length. The evaluator checks that graph link. The agent does not. A missing graph path on an ungrounded proposal does not count as unsupported, because the evaluator looks up the link itself. Universe, exclusion, and "not held" failures count in `validation_reject_rate` and do not count as unsupported claims.
+`unsupported_claim_rate` is comparable across grounded and ungrounded agents. It is computed on attempt-1 proposals for both twins. Grounded final proposals are linked by construction, because a grounded order is written only after its own path check passes, so the rate uses the attempt-1 `shadow_link` result stored on `agent_cycles.shadow_results` and not the order that survived retry. The same yardstick runs on the ungrounded twin. A proposal is unsupported when any cited news id is missing, published after the decision time, or older than 72 hours, or when the attempt-1 shadow status is `unlinked` (none of the cited news mentions the traded ticker or a company linked to it in Neo4j within 3 hops). Shadow status `unknown` means Neo4j was down and does not count as unsupported. The 72-hour news check is the decision cycle. The graph half is `shadow_link` in `backend/app/league/paths.py`. It starts at the news companies and walks the five trade-path types for 1 to 3 hops, with the same direction rules and the same date filter as path validation. It does not use `shortestPath`: a shorter retracted edge would hide a longer supported path. The walk is a bounded variable-length match ordered by length. A missing graph path on an ungrounded proposal does not count as unsupported, because the evaluator looks up the link itself. Universe, exclusion, and "not held" failures count in `validation_reject_rate` and do not count as unsupported claims.
 
 The Week 3 experiment is three configs on the same style and the same window: grounded open-weight, grounded frontier, and ungrounded frontier. The stored comparison is `unsupported_claim_rate`, return vs SPY, and cost per agent-day. Each grounded roster row still has an ungrounded twin for the same model. The results page shows the three-way comparison first.
 
@@ -889,7 +901,7 @@ MIN_ORDER_USD=5
 | Risk engine | Each limit in section 9, per risk level, at the cap and one cent over; processing order; buys spend current cash only; player buys must be in the universe. Stop-loss at the threshold and one cent above. The pending-stop check is the connector's. Agent and LLM paths cannot set `rationales.system`. Only the stop-loss result may, and that row has empty `graph_path` and `news_ids` with `validated = true`. |
 | Property tests (hypothesis) | For random order sequences: cash never < 0, qty never < 0, equity = cash + Σ positions, ghost and actual diverge only via player orders. The arena does not create a ghost book or a player order. The tests stay, because the simulator still implements both |
 | No look-ahead | A minute bar's close is used only once `t + 1 minute <= now` (section 7.2). A lab run on synthetic data with a known future spike must not see it |
-| Rationale validation | Database: an ungrounded rationale with an empty path is accepted (`test_ungrounded_rationale_accepts_an_empty_graph_path`); empty or blank news is still rejected (`test_ungrounded_rationale_still_rejects_empty_or_blank_news`); a grounded non-system rationale with an empty path is rejected (`test_grounded_nonsystem_rationale_rejects_an_empty_graph_path`). Neo4j edge checks are step 2.3 (`backend/app/league/paths.py`). The app rule that `rationales.grounding` equals `agents.grounding_enabled` is tested on the step 2.4 insert path, which is not built. |
+| Rationale validation | Database: an ungrounded rationale with an empty path is accepted (`test_ungrounded_rationale_accepts_an_empty_graph_path`); empty or blank news is still rejected (`test_ungrounded_rationale_still_rejects_empty_or_blank_news`); a grounded non-system rationale with an empty path is rejected (`test_grounded_nonsystem_rationale_rejects_an_empty_graph_path`). Neo4j edge checks are step 2.3 (`backend/app/league/paths.py`). The app rule that `rationales.grounding` equals `agents.grounding_enabled` is tested by the decision-cycle insert (`test_valid_grounded_order_stores_the_relationship_and_the_cutoff`). |
 | Agent graph | LLM mocked with fixed JSON; retry path; empty proposals; one grounded cycle and its ungrounded twin. `require_configured_model` refuses `'unconfigured'` (`test_unconfigured_model_is_refused`). The cycle itself is Week 2. |
 | API | Read-only arena and lab routes. No player-order route and no approve route. Week 4. Not tested yet |
 | Frontend | Leaderboard renders the roster and the SPY row. A grounded trade mounts the 3D path. An ungrounded trade does not. Week 4. Not tested yet |

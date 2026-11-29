@@ -41,10 +41,24 @@ _OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 class LeagueLLMError(RuntimeError):
     """The provider failed, or the response was not the requested JSON."""
 
-    def __init__(self, message: str, *, retryable: bool = False, error_type: str = "provider"):
+    def __init__(
+        self,
+        message: str,
+        *,
+        retryable: bool = False,
+        error_type: str = "provider",
+        tokens_in: int = 0,
+        tokens_out: int = 0,
+        cost_usd: Decimal | None = None,
+        cost_status: str = "unknown",
+    ):
         super().__init__(message)
         self.retryable = retryable
         self.error_type = error_type
+        self.tokens_in = tokens_in
+        self.tokens_out = tokens_out
+        self.cost_usd = cost_usd
+        self.cost_status = cost_status
 
 
 class BudgetHold(Exception):
@@ -183,6 +197,7 @@ class LeagueLLMClient:
         prompt_version: str,
         context: Optional[dict[str, Any]] = None,
         attempts: Optional[int] = None,
+        seed: Optional[int] = None,
     ) -> LeagueLLMResult:
         """Structured JSON at temperature 0.2. Malformed JSON is not retried here."""
         del prompt_name, prompt_version, attempts
@@ -216,6 +231,7 @@ class LeagueLLMClient:
                 schema=schema,
                 max_tokens=max_tokens,
                 row=row,
+                seed=seed,
             ),
             timeout=self._timeout,
         )
@@ -391,6 +407,7 @@ def _body(
     schema: Type[BaseModel],
     max_tokens: int,
     row: Any,
+    seed: int | None = None,
 ) -> dict[str, Any]:
     body: dict[str, Any] = {
         "model": wire_model,
@@ -410,6 +427,8 @@ def _body(
         if row.quantizations:
             provider["quantizations"] = list(row.quantizations)
         body["provider"] = provider
+    if seed is not None and route in ("openrouter", "openai"):
+        body["seed"] = seed
     return body
 
 
@@ -464,6 +483,35 @@ def _model_version(row: Any) -> str:
     return row.training_cutoff.isoformat()
 
 
+def _measured_usage(payload: dict[str, Any], row: Any) -> tuple[int, int, Decimal | None, str]:
+    """Tokens from a response, including one whose JSON did not parse."""
+    usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+    try:
+        tokens_in = _usage_int(usage, "prompt_tokens", "input_tokens")
+        tokens_out = _usage_int(usage, "completion_tokens", "output_tokens")
+        reported = _reported_cost(usage)
+    except LeagueLLMError:
+        return 0, 0, None, "unknown"
+    priced = None
+    if row is not None:
+        priced = price_call(tokens_in, tokens_out, row.input_usd_per_mtok, row.output_usd_per_mtok)
+    cost_usd, cost_status = resolve_cost(reported, priced)
+    return tokens_in, tokens_out, cost_usd, cost_status
+
+
+def _malformed(payload: dict[str, Any], row: Any) -> LeagueLLMError:
+    tokens_in, tokens_out, cost_usd, cost_status = _measured_usage(payload, row)
+    return LeagueLLMError(
+        "malformed structured output",
+        retryable=False,
+        error_type="malformed",
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        cost_usd=cost_usd,
+        cost_status=cost_status,
+    )
+
+
 def _parse_success(
     payload: dict[str, Any],
     *,
@@ -478,16 +526,16 @@ def _parse_success(
 ) -> LeagueLLMResult:
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices:
-        raise LeagueLLMError("malformed structured output", retryable=False, error_type="malformed")
+        raise _malformed(payload, row)
     message = choices[0].get("message") if isinstance(choices[0], dict) else None
     content = message.get("content") if isinstance(message, dict) else None
     if not isinstance(content, str) or not content.strip():
-        raise LeagueLLMError("malformed structured output", retryable=False, error_type="malformed")
+        raise _malformed(payload, row)
     try:
         parsed = json.loads(content)
         data = schema.model_validate(parsed)
     except (json.JSONDecodeError, ValidationError) as exc:
-        raise LeagueLLMError("malformed structured output", retryable=False, error_type="malformed") from exc
+        raise _malformed(payload, row) from exc
     usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
     tokens_in = _usage_int(usage, "prompt_tokens", "input_tokens")
     tokens_out = _usage_int(usage, "completion_tokens", "output_tokens")

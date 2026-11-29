@@ -231,6 +231,9 @@ class Order(LeagueBase):
     cycle_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
     created_at: Mapped[datetime] = _ts()
     game_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    kafka_published: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
 
 class Fill(LeagueBase):
@@ -302,6 +305,30 @@ class AgentCycle(LeagueBase):
             "cost_usd IS NULL OR cost_usd >= 0",
             name="ck_agent_cycles_cost_nonnegative",
         ),
+        CheckConstraint(
+            "attempts >= 0 AND attempts <= 2",
+            name="ck_agent_cycles_attempts",
+        ),
+        CheckConstraint(
+            "cutoff_flag IS NULL OR cutoff_flag IN "
+            "('ok', 'window_before_cutoff', 'not_documented')",
+            name="ck_agent_cycles_cutoff_flag",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(shadow_results) = 'array'",
+            name="ck_agent_cycles_shadow_results_array",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(first_attempt_rejects) = 'array'",
+            name="ck_agent_cycles_first_rejects_array",
+        ),
+        Index(
+            "uq_agent_cycles_agent_event",
+            "agent_id",
+            "event_id",
+            unique=True,
+            postgresql_where=text("event_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -328,6 +355,20 @@ class AgentCycle(LeagueBase):
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    prompt_version: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    cutoff_flag: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    shadow_results: Mapped[Any] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    first_attempt_rejects: Mapped[Any] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    is_hold: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
 
 class ImpactEvent(LeagueBase):
