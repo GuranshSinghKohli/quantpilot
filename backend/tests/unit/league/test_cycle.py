@@ -1583,3 +1583,21 @@ def test_live_smoke_one_agent_one_event_under_five_cents() -> None:
         assert cycle.cost_status in {"reported", "priced"}
         assert cycle.cost_usd is not None
         assert cycle.cost_usd <= Decimal("0.05")
+
+
+@pytest.mark.skipif(
+    os.environ.get("LEAGUE_OLLAMA_SMOKE") != "1",
+    reason="set LEAGUE_OLLAMA_SMOKE=1 to call local Ollama",
+)
+def test_local_ollama_smoke_one_agent_one_event() -> None:
+    from app.league.llm import LeagueLLMClient
+
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False)
+        built["agent"].llm_model = "ollama/qwen2.5:7b"
+        session.commit()
+        client = LeagueLLMClient("ollama/qwen2.5:7b", keys={}, budget=60_000)
+        cycle, _sent = _run(session, built, client, mode="live", publish=None)
+        assert cycle.attempts >= 1
+        assert cycle.cost_status == "priced"
+        assert cycle.cost_usd == Decimal("0")

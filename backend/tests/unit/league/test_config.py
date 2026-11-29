@@ -31,6 +31,8 @@ _SECTION_15 = (
     "MAX_EVENT_CYCLES_PER_DAY",
     "MIN_ORDER_USD",
     "LEAGUE_CYCLES_ENABLED",
+    "LEAGUE_ROSTER",
+    "OLLAMA_BASE_URL",
 )
 
 # Section 9 table, written out here so a silent edit of RISK_LIMITS fails this test.
@@ -95,6 +97,8 @@ def test_section_15_defaults(clean_env: None) -> None:
     assert settings.MAX_EVENT_CYCLES_PER_DAY == 3
     assert settings.MIN_ORDER_USD == Decimal("5")
     assert settings.LEAGUE_CYCLES_ENABLED is True
+    assert settings.LEAGUE_ROSTER == ""
+    assert settings.OLLAMA_BASE_URL == "http://127.0.0.1:11434"
 
 
 def test_environment_overrides_a_default(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:

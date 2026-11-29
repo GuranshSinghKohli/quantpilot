@@ -1,4 +1,8 @@
-"""Checked-in arena roster. Twelve rows. No default model beyond this file."""
+"""Checked-in arena roster. Twelve rows. No default model beyond this file.
+
+`LEAGUE_ROSTER=free` selects `config/arena_roster_free.csv`. An empty value
+selects `config/arena_roster.csv`.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +10,7 @@ import csv
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.league.config import LeagueSettings
 from app.league.graph_seed import THEME_IDS
 from app.league.llm_prices import PriceCatalog, load_price_catalog
 
@@ -21,6 +26,7 @@ _STYLES = ("news_driven", "momentum", "value_tilt", "contrarian")
 _RISK = ("conservative", "balanced", "aggressive")
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ROSTER_PATH = "config/arena_roster.csv"
+FREE_ROSTER_PATH = "config/arena_roster_free.csv"
 
 
 class RosterError(Exception):
@@ -43,11 +49,11 @@ def load_roster(
 ) -> tuple[RosterRow, ...]:
     """Read the CSV. A relative path is resolved from the repo root.
 
-    Every model must be a priced row with a provider pin and a training cutoff.
-    Every grounded row needs one ungrounded twin with the same style, risk,
-    model, and interests.
+    Every model must be a priced row with a provider pin. A blank cutoff is
+    allowed only when cutoff_source is not_documented. Every grounded row
+    needs one ungrounded twin with the same style, risk, model, and interests.
     """
-    source = Path(DEFAULT_ROSTER_PATH if path is None else path)
+    source = Path(_selected_path() if path is None else path)
     resolved = source if source.is_absolute() else _REPO_ROOT / source
     if not resolved.is_file():
         raise RosterError(f"roster file not found: {resolved}")
@@ -81,7 +87,7 @@ def _parse_row(raw: dict[str, str | None], catalog: PriceCatalog) -> RosterRow:
         raise RosterError(f"model is not in the price file: {model}")
     if not price.provider_order:
         raise RosterError(f"model has no provider pin: {model}")
-    if price.training_cutoff is None:
+    if price.training_cutoff is None and price.cutoff_source != "not_documented":
         raise RosterError(f"model has no training cutoff: {model}")
     grounding = _required(raw, "grounding_enabled")
     if grounding not in {"true", "false"}:
@@ -95,6 +101,15 @@ def _parse_row(raw: dict[str, str | None], catalog: PriceCatalog) -> RosterRow:
     if unknown:
         raise RosterError(f"unknown interest for {name}: {unknown[0]}")
     return RosterRow(name, style, risk, model, grounding == "true", interests)
+
+
+def _selected_path() -> str:
+    profile = LeagueSettings().LEAGUE_ROSTER.strip()
+    if profile in {"", "default"}:
+        return DEFAULT_ROSTER_PATH
+    if profile == "free":
+        return FREE_ROSTER_PATH
+    raise RosterError(f"unknown roster profile: {profile}")
 
 
 def _required(raw: dict[str, str | None], column: str) -> str:

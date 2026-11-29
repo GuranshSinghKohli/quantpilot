@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import time
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Callable, Optional, Type
@@ -349,8 +350,8 @@ class LeagueLLMClient:
 
 
 def _parse_route(model: str) -> tuple[str, str]:
-    if model.startswith("ollama:"):
-        bare = model.split(":", 1)[1].strip()
+    if model.startswith("ollama:") or model.startswith("ollama/"):
+        bare = model.split(":", 1)[1].strip() if model.startswith("ollama:") else model.split("/", 1)[1].strip()
         if not bare:
             raise LeagueLLMError("ollama model id is empty", retryable=False, error_type="provider")
         return "ollama", bare
@@ -368,7 +369,7 @@ def _catalog_row(catalog: PriceCatalog, model: str, route: str, wire_model: str)
     if route == "openai":
         return catalog.get(f"openai/{wire_model}")
     if route == "ollama":
-        return None
+        return catalog.get(model)
     return catalog.get(model)
 
 
@@ -385,9 +386,13 @@ def _url(route: str, ollama_base_url: str | None) -> str:
         return _OPENROUTER_URL
     if route == "openai":
         return _OPENAI_URL
-    base = (ollama_base_url if ollama_base_url is not None else os.environ.get("OLLAMA_BASE_URL", "")).strip()
+    if ollama_base_url is not None:
+        base = ollama_base_url.strip()
+    else:
+        base = LeagueSettings().OLLAMA_BASE_URL.strip()
     if not base:
         base = "http://127.0.0.1:11434"
+    _refuse_remote_ollama(base)
     return base.rstrip("/") + "/v1/chat/completions"
 
 
@@ -427,7 +432,8 @@ def _body(
         if row.quantizations:
             provider["quantizations"] = list(row.quantizations)
         body["provider"] = provider
-    if seed is not None and route in ("openrouter", "openai"):
+    # Ollama's OpenAI-compatible /v1/chat/completions documents a top-level seed.
+    if seed is not None and route in ("openrouter", "openai", "ollama"):
         body["seed"] = seed
     return body
 
@@ -444,6 +450,18 @@ def _response_format(schema: Type[BaseModel]) -> dict[str, Any]:
             "schema": raw,
         },
     }
+
+
+def _refuse_remote_ollama(base: str) -> None:
+    """A local model must not be pointed at another host."""
+    parsed = urlsplit(base)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in {"http", "https"} or host not in {"localhost", "127.0.0.1", "::1"}:
+        raise LeagueLLMError(
+            "ollama base url is not localhost",
+            retryable=False,
+            error_type="provider",
+        )
 
 
 def _served_provider(payload: dict[str, Any]) -> str:
@@ -463,6 +481,8 @@ def _warn_if_unpinned(row: Any, served: str, model: str, agent_id: str, cycle_id
     if row is None:
         return
     pinned = row.provider_order[0]
+    if pinned == "ollama":
+        return
     if _same_provider(pinned, served):
         return
     log_event(

@@ -37,11 +37,10 @@ def _line(name: str, style: str, model: str, grounded: str, interests: str = _IN
     return f"{name},{style},balanced,{model},{grounded},{interests}"
 
 
-def test_checked_in_roster_has_twelve_twins_on_priced_models() -> None:
-    rows = load_roster()
+def _assert_twins(rows, models: set[str]) -> None:
     assert len(rows) == 12
     assert len({row.name for row in rows}) == 12
-    assert {row.llm_model for row in rows} == set(_MODELS)
+    assert {row.llm_model for row in rows} == models
     assert {row.style for row in rows} == set(_STYLES)
     assert {row.risk_level for row in rows} == {"balanced"}
     assert {row.interests for row in rows} == {THEME_IDS}
@@ -58,6 +57,11 @@ def test_checked_in_roster_has_twelve_twins_on_priced_models() -> None:
             row.llm_model,
             row.interests,
         )
+
+
+def test_checked_in_roster_has_twelve_twins_on_priced_models() -> None:
+    rows = load_roster("config/arena_roster.csv")
+    _assert_twins(rows, set(_MODELS))
     catalog = load_price_catalog()
     for model in _MODELS:
         price = catalog.get(model)
@@ -65,6 +69,20 @@ def test_checked_in_roster_has_twelve_twins_on_priced_models() -> None:
         assert price.provider_order
         assert price.training_cutoff is not None
         assert price.allow_fallbacks is False
+
+
+def test_free_roster_uses_the_same_twins_on_the_two_local_models(monkeypatch) -> None:
+    monkeypatch.delenv("LEAGUE_ROSTER", raising=False)
+    assert {row.llm_model for row in load_roster()} == set(_MODELS)
+    rows = load_roster("config/arena_roster_free.csv")
+    _assert_twins(rows, {"ollama/qwen2.5:7b", "ollama/llama3.1:8b"})
+    paid = {row.llm_model for row in load_roster("config/arena_roster.csv")}
+    assert paid.isdisjoint({row.llm_model for row in rows})
+    monkeypatch.setenv("LEAGUE_ROSTER", "free")
+    assert {row.llm_model for row in load_roster()} == {"ollama/qwen2.5:7b", "ollama/llama3.1:8b"}
+    monkeypatch.setenv("LEAGUE_ROSTER", "nope")
+    with pytest.raises(RosterError, match="unknown roster"):
+        load_roster()
 
 
 def test_roster_rejects_a_missing_twin_a_duplicate_and_an_unpriced_model(tmp_path) -> None:

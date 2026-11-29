@@ -78,6 +78,8 @@ class LeagueSettings(BaseSettings):
     MAX_EVENT_CYCLES_PER_DAY: int = 3
     MIN_ORDER_USD: Decimal = Field(default_factory=lambda: Decimal("5"))
     LEAGUE_CYCLES_ENABLED: bool = True
+    LEAGUE_ROSTER: str = ""
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
 
 
 def risk_limits() -> Dict[str, Dict[str, RiskValue]]:

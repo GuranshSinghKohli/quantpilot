@@ -208,7 +208,7 @@ def test_seed_is_sent_when_the_provider_accepts_it() -> None:
         context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
         seed=7,
     )
-    assert "seed" not in local.calls[0].body
+    assert local.calls[0].body["seed"] == 7
 
 
 def test_openrouter_pin_is_sent_and_a_different_provider_is_recorded(caplog) -> None:
@@ -480,8 +480,25 @@ def test_checked_in_catalog_pins_cutoffs_and_output_caps() -> None:
     assert llama.quantizations == ("fp8",)
     assert llama.input_usd_per_mtok == Decimal("0.10")
     assert llama.output_usd_per_mtok == Decimal("0.32")
+    qwen = catalog.get("ollama/qwen2.5:7b")
+    assert qwen is not None
+    assert qwen.input_usd_per_mtok == Decimal("0")
+    assert qwen.output_usd_per_mtok == Decimal("0")
+    assert qwen.training_cutoff is None
+    assert qwen.cutoff_source == "not_documented"
+    assert qwen.provider_order == ("ollama",)
+    local_llama = catalog.get("ollama/llama3.1:8b")
+    assert local_llama is not None
+    assert local_llama.input_usd_per_mtok == Decimal("0")
+    assert local_llama.output_usd_per_mtok == Decimal("0")
+    assert local_llama.training_cutoff == date(2023, 12, 31)
+    assert "December 2023" in local_llama.cutoff_source
+    assert local_llama.provider_order == ("ollama",)
     for row in catalog.rows:
-        assert row.training_cutoff is not None
+        if row.cutoff_source == "not_documented":
+            assert row.training_cutoff is None
+        else:
+            assert row.training_cutoff is not None
         assert row.cutoff_source
         assert row.price_source
         assert row.allow_fallbacks is False
@@ -536,6 +553,12 @@ def test_backtest_window_before_cutoff_is_flagged() -> None:
         == FLAG_WINDOW_BEFORE_CUTOFF
     )
     assert flag_backtest_window(catalog, "missing/model", date(2026, 1, 2)) == FLAG_NOT_DOCUMENTED
+    assert flag_backtest_window(catalog, "ollama/qwen2.5:7b", date(2024, 1, 1)) == FLAG_NOT_DOCUMENTED
+    assert (
+        flag_backtest_window(catalog, "ollama/llama3.1:8b", date(2023, 12, 30))
+        == FLAG_WINDOW_BEFORE_CUTOFF
+    )
+    assert flag_backtest_window(catalog, "ollama/llama3.1:8b", date(2023, 12, 31)) == FLAG_OK
     assert backtest_cutoff_flag(None, date(2026, 1, 2)) == FLAG_NOT_DOCUMENTED
     assert (
         flag_backtest_window(catalog, "qwen/qwen3-32b", date(2025, 1, 1))
@@ -577,6 +600,82 @@ def test_missing_cost_stays_unknown(reported, priced) -> None:
     else:
         assert amount is None
         assert status == "unknown"
+
+
+def test_ollama_slash_id_is_local_priced_at_zero_and_sends_the_seed() -> None:
+    local = Script([_ok(provider="ollama")])
+    client, _tracer = _client("ollama/qwen2.5:7b", local, keys={})
+    result = client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=Answer,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+        seed=7,
+    )
+    assert local.calls[0].url == "http://127.0.0.1:11434/v1/chat/completions"
+    assert local.calls[0].body["model"] == "qwen2.5:7b"
+    assert local.calls[0].body["seed"] == 7
+    assert "provider" not in local.calls[0].body
+    assert "Authorization" not in local.calls[0].headers
+    assert result.cost_status == "priced"
+    assert result.cost_usd == Decimal("0.00000000")
+    assert result.model_version == "not_documented"
+
+    tagged = Script([_ok(provider="ollama")])
+    client, _tracer = _client("ollama/llama3.1:8b", tagged, keys={})
+    result = _call(client)
+    assert tagged.calls[0].body["model"] == "llama3.1:8b"
+    assert result.cost_status == "priced"
+    assert result.cost_usd == Decimal("0.00000000")
+    assert result.model_version == "2023-12-31"
+
+
+def test_ollama_url_comes_from_settings_and_a_remote_host_is_refused(monkeypatch) -> None:
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    script = Script([_ok(provider="ollama")])
+    client = LeagueLLMClient(
+        "ollama:llama3.1",
+        transport=script,
+        budget=60_000,
+        keys={},
+        sleep=lambda _seconds: None,
+        monotonic=_clock(),
+        tracer=RecordingTracer(),
+    )
+    _call(client)
+    assert script.calls[0].url == "http://127.0.0.1:11434/v1/chat/completions"
+
+    loopback = Script([_ok(provider="ollama")])
+    client, _tracer = _client("ollama/qwen2.5:7b", loopback, keys={}, ollama_base_url="http://[::1]:11434")
+    _call(client)
+    assert loopback.calls[0].url == "http://[::1]:11434/v1/chat/completions"
+
+    remote = Script([_ok(provider="ollama")])
+    client, _tracer = _client(
+        "ollama/qwen2.5:7b",
+        remote,
+        keys={},
+        ollama_base_url="http://10.1.2.3:11434",
+    )
+    with pytest.raises(LeagueLLMError, match="localhost"):
+        _call(client)
+    assert remote.calls == []
+
+    monkeypatch.setenv("OLLAMA_BASE_URL", "https://ollama.example")
+    client = LeagueLLMClient(
+        "ollama/llama3.1:8b",
+        transport=remote,
+        budget=60_000,
+        keys={},
+        sleep=lambda _seconds: None,
+        monotonic=_clock(),
+        tracer=RecordingTracer(),
+    )
+    with pytest.raises(LeagueLLMError, match="localhost"):
+        _call(client)
+    assert remote.calls == []
 
 
 @pytest.mark.skipif(os.environ.get("LEAGUE_LLM_SMOKE") != "1", reason="set LEAGUE_LLM_SMOKE=1 to call OpenRouter")
