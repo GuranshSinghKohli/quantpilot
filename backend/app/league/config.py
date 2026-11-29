@@ -77,6 +77,7 @@ class LeagueSettings(BaseSettings):
     EVENT_IMPACT_THRESHOLD: Decimal = Field(default_factory=lambda: Decimal("0.7"))
     MAX_EVENT_CYCLES_PER_DAY: int = 3
     MIN_ORDER_USD: Decimal = Field(default_factory=lambda: Decimal("5"))
+    LEAGUE_CYCLES_ENABLED: bool = True
 
 
 def risk_limits() -> Dict[str, Dict[str, RiskValue]]:

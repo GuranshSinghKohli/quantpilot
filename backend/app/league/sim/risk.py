@@ -3,6 +3,12 @@
 Limits are read from RISK_LIMITS. MIN_ORDER_USD and COMMISSION_USD come from
 LeagueSettings. Buys are sized against current cash only: a sell in this call
 does not add proceeds and does not free a position slot.
+
+Open buys (accepted or queued) are passed in. Each one reserves its notional
+plus commission, takes a position slot when the name is new, counts toward
+the daily buy cap when ``counts_today`` is set, and counts toward that
+ticker's position value. An open buy with no positive notional makes every
+new buy in this call drop as ``open order unpriced``.
 """
 
 from __future__ import annotations
@@ -85,6 +91,16 @@ class Dropped:
 
 
 @dataclass(frozen=True)
+class OpenOrder:
+    """An accepted or queued buy the book has not filled yet."""
+
+    ticker: str
+    notional_usd: Decimal | None
+    commission: Decimal
+    counts_today: bool = False
+
+
+@dataclass(frozen=True)
 class PlayerOrder:
     """A person-sized order. Buys carry notional_usd. Sells carry qty."""
 
@@ -117,6 +133,7 @@ def apply_risk(
     exclusions: Exclusions,
     buys_today: int,
     settings: LeagueSettings,
+    open_orders: Sequence[OpenOrder] = (),
 ) -> tuple[tuple[RiskOrder, ...], tuple[Dropped, ...]]:
     """Return the orders that fit, and every other proposal with a reason.
 
@@ -138,11 +155,34 @@ def apply_risk(
     caps = _caps(risk_level, equity)
     interest = set(interest_tickers)
     sell_names = {proposal.ticker for proposal in proposals if proposal.action == "sell"}
-    open_names = set(held)
+    reserved = Decimal("0")
+    open_notional: dict[str, Decimal] = {}
+    open_tickers: set[str] = set()
+    open_buys = 0
+    unpriced = False
+    for order in open_orders:
+        if (
+            order.notional_usd is None
+            or not isinstance(order.notional_usd, Decimal)
+            or order.notional_usd <= 0
+            or not isinstance(order.commission, Decimal)
+            or order.commission < 0
+        ):
+            unpriced = True
+            open_tickers.add(order.ticker)
+            if order.counts_today:
+                open_buys += 1
+            continue
+        reserved += order.notional_usd + order.commission
+        open_notional[order.ticker] = open_notional.get(order.ticker, Decimal("0")) + order.notional_usd
+        open_tickers.add(order.ticker)
+        if order.counts_today:
+            open_buys += 1
     remaining = {ticker: position.qty for ticker, position in held.items()}
-    committed: dict[str, Decimal] = {}
-    spent = Decimal("0")
-    accepted = today
+    committed: dict[str, Decimal] = dict(open_notional)
+    spent = reserved
+    accepted = today + open_buys
+    open_names = set(held) | open_tickers
     slots = len(open_names)
 
     dropped: list[Dropped] = []
@@ -170,6 +210,9 @@ def apply_risk(
         reason = _buy_gate(proposal, universe, interest, exclusions, caps.etfs_allowed, sell_names)
         if reason is not None:
             dropped.append(Dropped(proposal.ticker, proposal.action, reason))
+            continue
+        if unpriced:
+            dropped.append(Dropped(proposal.ticker, proposal.action, "open order unpriced"))
             continue
         final, clip = _clip_buy(
             proposal,
@@ -541,6 +584,36 @@ def _floor_cash(value: Decimal) -> Decimal:
 
 def _floor_qty(value: Decimal) -> Decimal:
     return value.quantize(_QTY, rounding=ROUND_DOWN)
+
+
+def filled_buys_on(orders: Sequence, day, zone) -> int:
+    """Filled agent buys whose game time falls on ``day`` in ``zone``."""
+    count = 0
+    for order in orders:
+        if order.side != "buy" or order.source != "agent" or order.status != "filled":
+            continue
+        if order.game_time.astimezone(zone).date() == day:
+            count += 1
+    return count
+
+
+def open_buys_on(orders: Sequence, day, zone, commission: Decimal) -> tuple[OpenOrder, ...]:
+    """Accepted and queued agent buys. Today's rows count toward the daily cap."""
+    found: list[OpenOrder] = []
+    for order in orders:
+        if order.side != "buy" or order.source != "agent":
+            continue
+        if order.status not in {"accepted", "queued"}:
+            continue
+        found.append(
+            OpenOrder(
+                ticker=order.ticker,
+                notional_usd=order.notional_usd,
+                commission=commission,
+                counts_today=order.game_time.astimezone(zone).date() == day,
+            )
+        )
+    return tuple(found)
 
 
 def _minimum_reason(minimum: Decimal) -> str:

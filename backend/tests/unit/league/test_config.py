@@ -30,6 +30,7 @@ _SECTION_15 = (
     "EVENT_IMPACT_THRESHOLD",
     "MAX_EVENT_CYCLES_PER_DAY",
     "MIN_ORDER_USD",
+    "LEAGUE_CYCLES_ENABLED",
 )
 
 # Section 9 table, written out here so a silent edit of RISK_LIMITS fails this test.
@@ -93,6 +94,7 @@ def test_section_15_defaults(clean_env: None) -> None:
     assert settings.EVENT_IMPACT_THRESHOLD == Decimal("0.7")
     assert settings.MAX_EVENT_CYCLES_PER_DAY == 3
     assert settings.MIN_ORDER_USD == Decimal("5")
+    assert settings.LEAGUE_CYCLES_ENABLED is True
 
 
 def test_environment_overrides_a_default(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:

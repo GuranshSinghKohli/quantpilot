@@ -6,7 +6,8 @@ import os
 import threading
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from types import MappingProxyType, SimpleNamespace
 
@@ -21,6 +22,7 @@ from sqlalchemy.orm import sessionmaker
 from app.graph.errors import GraphUnavailable
 from app.league.config import LeagueSettings
 from app.league.cycle import (
+    CycleAbort,
     GROUNDED_SYSTEM,
     OUTPUT_SCHEMA_VERSION,
     UNGROUNDED_SYSTEM,
@@ -37,6 +39,7 @@ from app.league.cycle import (
     reap_abandoned_cycles,
     run_event_cycle,
     run_event_cycles,
+    run_slot_cycle,
 )
 from app.league.graph_seed import THEME_IDS
 from app.league.llm import TEMPERATURE, LeagueLLMError
@@ -44,6 +47,7 @@ from app.league.models import (
     Agent,
     AgentCycle,
     Bar,
+    DailyClose,
     ImpactEvent,
     League,
     Order,
@@ -51,6 +55,8 @@ from app.league.models import (
     Portfolio,
     Rationale,
     Season,
+    Split,
+    SplitStatus,
 )
 from app.league.paths import Hop, PathResult, ShadowResult, candidate_paths, shadow_link, validate_path
 from app.league.repo.bars import upsert_bars
@@ -216,9 +222,31 @@ def _publish_ok():
     return sent, publish
 
 
+def _closed_days(n: int, when: datetime = WHEN) -> list[date]:
+    from app.league.sim.xnys import XNYSCalendar
+
+    calendar = XNYSCalendar()
+    found: list[date] = []
+    cursor = when.astimezone(ZoneInfo("America/New_York")).date()
+    while len(found) < n:
+        bounds = calendar.session_bounds(cursor)
+        if bounds is not None and bounds[1] <= when:
+            found.append(cursor)
+        cursor -= timedelta(days=1)
+    return list(reversed(found))
+
+
+def _style_book(session, ticker: str, days: list[tuple[date, Decimal]]) -> None:
+    for session_date, close in days:
+        session.add(DailyClose(ticker=ticker, session_date=session_date, c=close, feed="test"))
+    if session.get(SplitStatus, ticker) is None:
+        session.add(SplitStatus(ticker=ticker, status="complete"))
+
+
 def _bars(session, ticker: str, *, days: int = 1) -> None:
     cursor = WHEN
     rows = []
+    closes: list[tuple[date, Decimal]] = []
     made = 0
     while made < days:
         if cursor.weekday() < 5:
@@ -235,9 +263,11 @@ def _bars(session, ticker: str, *, days: int = 1) -> None:
                     "test",
                 )
             )
+            closes.append((cursor.astimezone(ZoneInfo("America/New_York")).date(), close))
             made += 1
         cursor -= timedelta(days=1)
     upsert_bars(session, rows)
+    _style_book(session, ticker, closes)
 
 
 @contextmanager
@@ -271,6 +301,10 @@ def _wipe(session, bag) -> None:
             {"pid": portfolio_id},
         )
         session.execute(
+            text("DELETE FROM league.equity_snapshots WHERE portfolio_id = :pid"),
+            {"pid": portfolio_id},
+        )
+        session.execute(
             text("DELETE FROM league.positions WHERE portfolio_id = :pid"),
             {"pid": portfolio_id},
         )
@@ -299,6 +333,9 @@ def _wipe(session, bag) -> None:
         session.execute(text("DELETE FROM league.impact_events WHERE id = :id"), {"id": event_id})
     for ticker in bag["tickers"]:
         session.execute(text("DELETE FROM league.bars WHERE ticker = :ticker"), {"ticker": ticker})
+        session.execute(text("DELETE FROM league.daily_closes WHERE ticker = :ticker"), {"ticker": ticker})
+        session.execute(text("DELETE FROM league.splits WHERE ticker = :ticker"), {"ticker": ticker})
+        session.execute(text("DELETE FROM league.split_status WHERE ticker = :ticker"), {"ticker": ticker})
     if bag.get("league"):
         session.execute(text("DELETE FROM league.seasons WHERE league_id = :id"), {"id": bag["league"]})
         session.execute(text("DELETE FROM league.leagues WHERE id = :id"), {"id": bag["league"]})
@@ -390,7 +427,7 @@ def _run(session, built, client, **extra):
         session,
         agent=built["agent"],
         portfolio_id=built["portfolio"].id,
-        event=built["event"],
+        event=extra.pop("event", built["event"]),
         game_time=WHEN,
         mode=extra.pop("mode", "backtest"),
         universe=built["universe"],
@@ -686,27 +723,11 @@ def test_two_malformed_responses_fail_with_no_order() -> None:
 
 
 def _span(session, ticker: str, *, oldest: Decimal, newest: Decimal, days: int = 21) -> None:
-    cursor = WHEN
-    rows = []
-    made = 0
-    while made < days:
-        if cursor.weekday() < 5:
-            close = newest if made == 0 else oldest
-            rows.append(
-                BarInput(
-                    ticker,
-                    cursor - timedelta(minutes=30),
-                    close,
-                    close,
-                    close,
-                    close,
-                    Decimal("1000"),
-                    "test",
-                )
-            )
-            made += 1
-        cursor -= timedelta(days=1)
-    upsert_bars(session, rows)
+    closed = _closed_days(days)
+    pairs = [
+        (day, newest if index == len(closed) - 1 else oldest) for index, day in enumerate(closed)
+    ]
+    _style_book(session, ticker, pairs)
 
 
 def test_value_tilt_rejects_a_return_above_25pct_and_keeps_exactly_25pct() -> None:
@@ -927,7 +948,13 @@ def test_calendar_budget_timeout_and_graph_failures_leave_no_orders() -> None:
 
         graph_case = _another(session, bag, built)
         down = Script([_result([_proposal(news=(graph_case["news_id"],), path=_good_path())])])
-        closed, _sent = _run(session, graph_case, down, shadow=_shadow_down)
+        closed, _sent = _run(
+            session,
+            graph_case,
+            down,
+            shadow=_shadow_down,
+            settings=LeagueSettings(MAX_EVENT_CYCLES_PER_DAY=10),
+        )
         assert closed.error == "graph_unavailable"
         assert closed.shadow_results[0]["status"] == "unknown"
         assert session.scalar(select(Order).where(Order.cycle_id == closed.id)) is None
@@ -1282,6 +1309,257 @@ def _summary(cycles, session, by_agent) -> str:
         f"ungrounded linked {shadow['ungrounded']['linked']} "
         f"unlinked {shadow['ungrounded']['unlinked']} unknown {shadow['ungrounded']['unknown']}"
     )
+
+
+def test_three_for_one_inside_the_window_is_the_true_return() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="momentum", name="split-true")
+        _span(session, "QQA", oldest=Decimal("300"), newest=Decimal("100"))
+        days = _closed_days(21)
+        session.add(
+            Split(
+                ticker="QQA",
+                execution_date=days[10],
+                split_from=Decimal("1"),
+                split_to=Decimal("3"),
+            )
+        )
+        bag["tickers"].append("QQA")
+        session.commit()
+        script = Script([_result([_proposal("QQA", news=(built["news_id"],))])])
+        cycle, _sent = _run(session, built, script)
+        assert len(script.calls) == 1
+        assert cycle.status == "completed"
+        assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is not None
+
+
+def test_split_after_game_time_is_ignored() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="momentum", name="split-later")
+        _span(session, "QQC", oldest=Decimal("300"), newest=Decimal("100"))
+        session.add(
+            Split(
+                ticker="QQC",
+                execution_date=date(2026, 11, 23),
+                split_from=Decimal("1"),
+                split_to=Decimal("3"),
+            )
+        )
+        bag["tickers"].append("QQC")
+        session.commit()
+        bad = _proposal("QQC", news=(built["news_id"],))
+        script = Script([_result([bad]), _result([bad])])
+        cycle, _sent = _run(session, built, script)
+        assert len(script.calls) == 2
+        assert cycle.status == "failed"
+        assert cycle.error == "validation_failed"
+        assert cycle.rejection_reasons[0]["reason"] == "momentum_20d_negative"
+
+
+def test_ambiguous_split_status_is_return_unavailable() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="momentum")
+        _span(session, "QQA", oldest=Decimal("100"), newest=Decimal("110"))
+        session.get(SplitStatus, "QQA").status = "ambiguous"
+        bag["tickers"].append("QQA")
+        session.commit()
+        script = Script([_result([_proposal("QQA", news=(built["news_id"],))])])
+        cycle, _sent = _run(session, built, script)
+        assert len(script.calls) == 1
+        assert cycle.rejection_reasons[0]["reason"] == "return_unavailable"
+
+
+def test_yesterdays_tokens_do_not_spend_todays_budget() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven")
+        session.add(
+            AgentCycle(
+                agent_id=built["agent"].id,
+                trigger="event",
+                event_id=str(uuid.uuid4()),
+                started_at=WHEN - timedelta(days=1),
+                status="completed",
+                tokens_in=60_000,
+                tokens_out=0,
+                prompt_version="x",
+            )
+        )
+        session.commit()
+        script = Script([_result([])])
+        cycle, _sent = _run(session, built, script)
+        assert len(script.calls) == 1
+        assert cycle.status == "completed"
+        session.add(
+            AgentCycle(
+                agent_id=built["agent"].id,
+                trigger="event",
+                event_id=str(uuid.uuid4()),
+                started_at=WHEN,
+                status="completed",
+                tokens_in=60_000,
+                tokens_out=0,
+                prompt_version="x",
+            )
+        )
+        session.commit()
+        held, _sent = _run(session, built, Script([]), event=_another_event(session, bag))
+        assert held.error == "budget_exhausted"
+        assert held.attempts == 0
+
+
+def _another_event(session, bag) -> ImpactEvent:
+    event = ImpactEvent(
+        id=uuid.uuid4(),
+        news_article_id=f"{NEWS}-{uuid.uuid4()}",
+        root_ticker="QQB",
+        score=Decimal("0.800"),
+        affected=[{"ticker": "QQA", "path_id": "p", "hops": 1}],
+        published_at=WHEN - timedelta(hours=1),
+        created_at=WHEN,
+    )
+    session.add(event)
+    bag["events"].append(event.id)
+    session.commit()
+    return event
+
+
+def test_fourth_event_cycle_holds_without_a_model_call() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False)
+        for _ in range(3):
+            session.add(
+                AgentCycle(
+                    agent_id=built["agent"].id,
+                    trigger="event",
+                    event_id=str(uuid.uuid4()),
+                    started_at=WHEN,
+                    status="completed",
+                    prompt_version="x",
+                )
+            )
+        session.commit()
+        script = Script([_result([])])
+        cycle, _sent = _run(session, built, script, event=_another_event(session, bag))
+        assert script.calls == []
+        assert cycle.is_hold is True
+        assert cycle.error == "event_cap"
+        assert cycle.attempts == 0
+
+
+def test_kill_switch_refuses_a_new_claim() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False)
+        script = Script([_result([])])
+        with pytest.raises(CycleAbort) as caught:
+            run_slot_cycle(
+                session,
+                agent=built["agent"],
+                portfolio_id=built["portfolio"].id,
+                slot_key="2026-11-20/10:00",
+                game_time=WHEN,
+                mode="live",
+                universe=built["universe"],
+                client=script,
+                interest={"QQA", "QQB", "QQC"},
+                settings=LeagueSettings(LEAGUE_CYCLES_ENABLED=False),
+            )
+        assert caught.value.error == "cycles_disabled"
+        assert script.calls == []
+        rows = session.scalars(
+            select(AgentCycle).where(AgentCycle.agent_id == built["agent"].id)
+        ).all()
+        assert rows == []
+
+
+def test_overlapping_slot_and_event_cycles_respect_limits_when_the_redis_lock_is_expired() -> None:
+    tickers = ("QQA", "QQB", "QQC", "QQD", "QQE", "QQF", "QQG", "QQH", "QQI")
+    with _session() as (session, factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="overlap")
+        universe = _universe(*tickers)
+        interest = set(tickers)
+        left = Script([
+            _result([
+                _proposal(ticker, news=(built["news_id"],), size="15")
+                for ticker in ("QQA", "QQC", "QQD", "QQE")
+            ])
+        ])
+        right = Script([
+            _result([
+                _proposal(ticker, news=(built["news_id"],), size="15")
+                for ticker in ("QQF", "QQG", "QQH", "QQI")
+            ])
+        ])
+        barrier = threading.Barrier(2)
+        errors: list[BaseException] = []
+
+        def slot_worker() -> None:
+            own = factory()
+            try:
+                run_slot_cycle(
+                    own,
+                    agent=built["agent"],
+                    portfolio_id=built["portfolio"].id,
+                    slot_key="2026-11-20/10:00",
+                    game_time=WHEN,
+                    mode="live",
+                    universe=universe,
+                    client=left,
+                    interest=interest,
+                    validate=_validate,
+                    shadow=_shadow_linked,
+                    candidates=_candidates,
+                    before_persist=lambda: barrier.wait(timeout=5),
+                )
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                own.close()
+
+        def event_worker() -> None:
+            own = factory()
+            try:
+                run_event_cycle(
+                    own,
+                    agent=built["agent"],
+                    portfolio_id=built["portfolio"].id,
+                    event=built["event"],
+                    game_time=WHEN,
+                    mode="live",
+                    universe=universe,
+                    client=right,
+                    interest=interest,
+                    validate=_validate,
+                    shadow=_shadow_linked,
+                    candidates=_candidates,
+                    before_persist=lambda: barrier.wait(timeout=5),
+                )
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                own.close()
+
+        threads = [threading.Thread(target=slot_worker), threading.Thread(target=event_worker)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=20)
+        assert errors == []
+        assert len(left.calls) == 1
+        assert len(right.calls) == 1
+        session.expire_all()
+        orders = session.scalars(
+            select(Order).where(Order.portfolio_id == built["portfolio"].id, Order.side == "buy")
+        ).all()
+        assert len(orders) == 4
+        assert len(orders) < 8
+        assert len({order.ticker for order in orders}) <= 8
+        spent = sum((order.notional_usd or Decimal("0")) for order in orders)
+        assert spent <= Decimal("900")
+        assert all((order.notional_usd or Decimal("0")) <= Decimal("250") for order in orders)
+        reasons = []
+        for cycle in session.scalars(select(AgentCycle).where(AgentCycle.agent_id == built["agent"].id)):
+            reasons.extend(item["reason"] for item in cycle.drop_reasons)
+        assert "max buys per day" in reasons
 
 
 @pytest.mark.skipif(

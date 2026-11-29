@@ -19,7 +19,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.engine.url import make_url
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.league.local_url import (
     LeagueDatabaseRefused,
@@ -53,6 +53,9 @@ LEAGUE_TABLES = {
     "achievements",
     "user_achievements",
     "bars",
+    "daily_closes",
+    "splits",
+    "split_status",
 }
 
 
@@ -397,3 +400,50 @@ def test_other_local_database_is_refused_and_has_no_league_schema() -> None:
             )
             conn.execute(text("DROP DATABASE IF EXISTS roadsafety"))
         admin.dispose()
+
+
+def test_0004_rejects_a_non_positive_split_and_downgrades() -> None:
+    url = _url()
+    engine = _engine(url)
+    cfg = _config(url)
+    with _restored_schema(engine, cfg):
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            trans = conn.begin()
+            with pytest.raises(IntegrityError):
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO league.splits
+                            (ticker, execution_date, split_from, split_to)
+                        VALUES ('QQA', '2026-11-10', 0, 3)
+                        """
+                    )
+                )
+            trans.rollback()
+        command.downgrade(cfg, "0003")
+        with engine.connect() as conn:
+            tables = set(
+                conn.execute(
+                    text(
+                        """
+                        SELECT table_name FROM information_schema.tables
+                        WHERE table_schema = 'league'
+                        """
+                    )
+                ).scalars()
+            )
+            columns = set(
+                conn.execute(
+                    text(
+                        """
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_schema = 'league' AND table_name = 'agent_cycles'
+                        """
+                    )
+                ).scalars()
+            )
+        assert "daily_closes" not in tables
+        assert "splits" not in tables
+        assert "split_status" not in tables
+        assert "slot_key" not in columns

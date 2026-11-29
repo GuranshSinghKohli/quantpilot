@@ -32,6 +32,8 @@ from app.league.sim.risk import (
     RiskOrder,
     apply_risk,
     check_stop_losses,
+    filled_buys_on,
+    open_buys_on,
     validate_player_order,
 )
 from app.league.universe import Universe
@@ -393,6 +395,13 @@ def _agent_cycle(
     day = when.astimezone(_NY).date()
     for portfolio_id in portfolio_ids:
         snapshot = _snapshot(session, portfolio_id)
+        book = session.scalars(
+            select(Order).where(
+                Order.portfolio_id == portfolio_id,
+                Order.source == "agent",
+                Order.side == "buy",
+            )
+        ).all()
         orders, skipped = apply_risk(
             proposals,
             snapshot,
@@ -401,8 +410,9 @@ def _agent_cycle(
             universe,
             interest,
             Exclusions(),
-            _buys_today(session, portfolio_id, day),
+            filled_buys_on(book, day, _NY),
             settings,
+            open_buys_on(book, day, _NY, settings.COMMISSION_USD),
         )
         for item in skipped:
             dropped[item.reason] += 1
@@ -493,13 +503,6 @@ def _insert(
         rationale_id=rationale_id,
         cycle_id=cycle_id,
     )
-
-
-def _buys_today(session: Session, portfolio_id: uuid.UUID, day: date) -> int:
-    orders = session.scalars(
-        select(Order).where(Order.portfolio_id == portfolio_id, Order.source == "agent", Order.side == "buy")
-    ).all()
-    return sum(1 for order in orders if order.game_time.astimezone(_NY).date() == day)
 
 
 def _is_system(session: Session, order: Order) -> bool:

@@ -11,7 +11,7 @@ NUMERIC(14,4). `bars.v` is NUMERIC(20,6).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, List, Optional
 
@@ -19,6 +19,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -322,12 +323,23 @@ class AgentCycle(LeagueBase):
             "jsonb_typeof(first_attempt_rejects) = 'array'",
             name="ck_agent_cycles_first_rejects_array",
         ),
+        CheckConstraint(
+            "slot_key IS NULL OR (event_id IS NULL AND char_length(slot_key) > 0)",
+            name="ck_agent_cycles_slot_key",
+        ),
         Index(
             "uq_agent_cycles_agent_event",
             "agent_id",
             "event_id",
             unique=True,
             postgresql_where=text("event_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_agent_cycles_agent_slot",
+            "agent_id",
+            "slot_key",
+            unique=True,
+            postgresql_where=text("slot_key IS NOT NULL"),
         ),
     )
 
@@ -369,6 +381,7 @@ class AgentCycle(LeagueBase):
     is_hold: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    slot_key: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 class ImpactEvent(LeagueBase):
@@ -454,6 +467,54 @@ class UserAchievement(LeagueBase):
         Uuid, ForeignKey("seasons.id"), nullable=True
     )
     unlocked_at: Mapped[datetime] = _ts()
+
+
+class DailyClose(LeagueBase):
+    """Unadjusted session close. Style returns read this table, not minute bars."""
+
+    __tablename__ = "daily_closes"
+    __table_args__ = (
+        CheckConstraint("c > 0", name="ck_daily_closes_close_positive"),
+        CheckConstraint("char_length(ticker) > 0", name="ck_daily_closes_ticker"),
+        CheckConstraint("char_length(feed) > 0", name="ck_daily_closes_feed"),
+    )
+
+    ticker: Mapped[str] = mapped_column(Text, primary_key=True)
+    session_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    c: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    feed: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class Split(LeagueBase):
+    """One split. ``split_to`` / ``split_from`` is the share multiplier (3-for-1 is 3 and 1)."""
+
+    __tablename__ = "splits"
+    __table_args__ = (
+        CheckConstraint("split_from > 0", name="ck_splits_from_positive"),
+        CheckConstraint("split_to > 0", name="ck_splits_to_positive"),
+        CheckConstraint("char_length(ticker) > 0", name="ck_splits_ticker"),
+    )
+
+    ticker: Mapped[str] = mapped_column(Text, primary_key=True)
+    execution_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    split_from: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    split_to: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+
+
+class SplitStatus(LeagueBase):
+    """Whether the split fetch for this ticker is usable. Missing means unknown."""
+
+    __tablename__ = "split_status"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('complete', 'ambiguous')",
+            name="ck_split_status_value",
+        ),
+        CheckConstraint("char_length(ticker) > 0", name="ck_split_status_ticker"),
+    )
+
+    ticker: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class Bar(LeagueBase):

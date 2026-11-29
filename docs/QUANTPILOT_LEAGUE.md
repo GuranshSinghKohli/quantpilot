@@ -235,9 +235,9 @@ Sources
 | marketdata | Week 2+: pull 1-min bars for the universe on a schedule, under the Massive rate limit; upsert every fetched session bar into `league.bars` (section 7.2); write the latest price to Redis; publish `market.bars`. No WebSocket in Week 1. | 1 |
 | news-ingest | Existing QuantPilot ingest; publishes `news.raw` | 1 |
 | enrichment | Existing PySpark job, extended to output `events.impact` (section 8.3) | 1 |
-| scheduler | APScheduler: decision cycles each XNYS session, leaderboard snapshots, cycle metrics | 1 |
-| agent-worker | Consumes cycle triggers; runs the LangGraph decision graph; publishes `orders.proposed` | 2–4 (horizontal) |
-| simulator | Consumes `orders.proposed`; applies the risk engine; fills; writes Postgres; publishes `orders.filled`. `source = 'player'` still fills if a row exists. The arena does not produce those rows | exactly 1 (single writer for portfolios) |
+| scheduler | Publishes `agent.cycle` at 10:00, 12:30, and 15:30 America/New_York when that instant is inside the XNYS session, and consumes `events.impact`. It commits the impact offset only after every `agent.cycle` publish has been acknowledged (`acks=all`, idempotent producer). It does not claim the cycle row. | 1 |
+| agent-worker | Consumes `agent.cycle` (key `agent_id`). It commits that offset after the claim row commits, or after the claim finds the existing row. A redelivered impact event can publish the cycle again. The claim index stops a second model call. | 2–4 (horizontal) |
+| simulator | Polls `league.orders` and calls `process_order`. It does not consume Kafka. It is the single writer for fills, stop-loss sells, and the daily equity snapshot. | exactly 1 |
 
 ### 5.2 Kafka topics
 
@@ -523,18 +523,22 @@ A unit test builds a bar series with a gap and asserts the fill uses the first b
 
 ### 7.6 Corporate actions (v1)
 
-Bars are fetched unadjusted (`adjusted=false`) so fills match real traded prices. Split handling for positions and backtests stays as this section describes.
+Minute bars and `league.daily_closes` are stored unadjusted (`adjusted=false`). Fills use those traded prices. A grouped daily pull does not request `adjusted=true`: a split between two partial runs would mix scales in one series.
 
-- Splits: apply split adjustments to positions and `avg_cost` using Massive's split data (or a manual admin command if unavailable). Backtests use split-adjusted bars.
-- Dividends: ignored in v1 (documented on the FAQ page).
+Style returns adjust the older close, not the stored row. For every split whose `execution_date` is after that close, on or before the newest close in the window, and on or before the game-time session date, the older close is multiplied by `split_from / split_to`. A split after the game-time session date is ignored. A missing `split_status` or an `ambiguous` status makes the return `return_unavailable`. The ratio comes from `GET /v3/reference/splits` (`ticker`, `execution_date`, `split_from`, `split_to`). Stocks Basic includes that reference endpoint, with about two years of history. `GET /stocks/v1/splits` is also on Stocks Basic. Its `historical_adjustment_factor` is cumulative through today, so the style window does not use it.
+
+Daily closes are `GET /v2/aggs/grouped/locale/us/market/stocks/{date}?adjusted=false&include_otc=false`, one request per completed session. `results[].T` is the ticker and `results[].c` is the close. `results[].t` is ignored. The command is `scripts/backfill_daily_closes.py`. A second run skips a session date that already has a row and skips splits when every ticker already has a status.
+
+Position quantity after a split that executes during a live season is not applied by this fetch. Dividends are ignored in v1.
 
 ## 8. The agent
 
 ### 8.1 Decision triggers
 
-- Scheduled: three cycles per trading day at game-clock 10:00, 12:30, 15:30 America/New_York.
-- Event-driven: when an `events.impact` message has `impact_score >= EVENT_IMPACT_THRESHOLD` (default 0.7) and any affected ticker is in the agent's interest subgraph. Max 3 event cycles per agent per day.
-- Per-agent lock: at most one cycle running per agent (Redis lock `lock:agent:{id}`, TTL 120 s).
+- Scheduled: three cycles per trading day at game-clock 10:00, 12:30, 15:30 America/New_York, and only while that instant is inside the session. A 15:30 slot on a 13:00 early close is not published. The claim is `slot_key` (`2026-11-20/10:00`), unique on `(agent_id, slot_key)` where `slot_key` is not null. `event_id` stays null on those rows.
+- Event-driven: when an `events.impact` message has `impact_score >= EVENT_IMPACT_THRESHOLD` (default 0.7) and the root or an affected ticker is in the agent's interest set. Max 3 event cycles per agent per ET date. The fourth is `is_hold` with error `event_cap` and no model call. The claim row still makes that skip durable.
+- Per-agent lock: Redis `lock:agent:{id}`, TTL 120 seconds, not extended. A slot cycle and an event cycle have different claim keys, so the lock expiring does not stop them overlapping. The finish transaction locks the portfolio (`SELECT ... FOR UPDATE`) and runs the risk engine again against current positions and open orders. A proposal that no longer fits is dropped with the risk reason and is not retried.
+- `LEAGUE_CYCLES_ENABLED` defaults on. Off means the scheduler publishes nothing new and the worker refuses a new claim. An in-flight row can finish or be reaped. Fills, stop-loss, snapshots, and the outbox republishers keep running.
 
 ### 8.2 Interests → graph
 
@@ -665,9 +669,11 @@ Attempt 1 stores every proposal's `shadow_link` result (`linked`, `unlinked`, or
 | Style | Prompt emphasis | Extra deterministic rule |
 | --- | --- | --- |
 | `news_driven` | React to fresh, high-impact events and their second-order effects | Only trade on news < 24 h old |
-| `momentum` | Favor tickers with positive 5-day and 20-day returns | Skip buys where 20-day return < 0 |
-| `value_tilt` | Favor laggards in the interest set with positive news | Skip buys where 20-day return > +25% |
-| `contrarian` | Look for overreactions to negative news | Only buy after a ≥ 5% drop in 3 days |
+| `momentum` | Favor tickers with positive 5-day and 20-day returns | Skip buys where the split-adjusted 20-day return < 0 |
+| `value_tilt` | Favor laggards in the interest set with positive news | Skip buys where the split-adjusted 20-day return > +25%. Exactly +25% is kept |
+| `contrarian` | Look for overreactions to negative news | Only buy after a split-adjusted drop of at least 5% over 3 days |
+
+The return uses `league.daily_closes` for sessions whose XNYS close is at or before `game_time`. Today's close is hidden at 10:00, 12:30, and 15:30 on a normal day. On an early close, 15:30 can see that session's close. Minute bars stay the price and fill source. A missing or ambiguous split is `return_unavailable` and is not retried.
 
 ### 8.6 LLM usage and cost controls
 
@@ -706,10 +712,10 @@ Processing order:
 7. Sells run first, in input order. `sell X%` becomes `qty = floor` to 6 decimal places of the starting held quantity times `X%`. Later sells of that ticker are clipped so the total never exceeds the shares held (`clipped: exceeds held`, or `exceeds held` when nothing remains).
 8. Buys run by confidence descending. A tie breaks by ticker, then by input order.
 9. Clip the buy to `max_single_order_pct` of equity (`clipped: max order N%`).
-10. Clip the buy so the existing market value (`qty × price`) plus earlier accepted buys of that ticker in this call plus this buy stay within `max_position_pct` (`clipped: max position N%`).
-11. Clip the buy to current cash minus the cash buffer minus commission (`clipped: cash buffer`). Expected sell proceeds are not cash. A sell fills later, at a possibly lower price, or may expire. The sum of `notional + commission` over accepted buys stays within `cash − buffer`.
-12. Drop a buy that opens a ticker not already held when the position count is at `max_positions` (`max positions`). A full sell in this call does not free a slot. The slot frees on a later call, once the position is actually gone. Adding to a held ticker does not take a slot.
-13. Drop a buy once `buys_today` plus buys accepted in this call reach `max_new_buys_per_day` (`max buys per day`). Every accepted buy counts, including an add to a name already held.
+10. Clip the buy so the existing market value (`qty × price`) plus open-buy notionals of that ticker plus earlier accepted buys in this call plus this buy stay within `max_position_pct` (`clipped: max position N%`).
+11. Clip the buy to current cash minus the cash buffer minus commission minus the notional and commission reserved by open buys (`clipped: cash buffer`). Expected sell proceeds are not cash. An open buy with no positive notional drops every new buy in the call (`open order unpriced`).
+12. Drop a buy that opens a ticker not already held and not already in an open buy when the position count is at `max_positions` (`max positions`). A full sell in this call does not free a slot. Adding to a held ticker does not take a slot.
+13. Drop a buy once filled buys today plus open buys whose game time is today plus buys accepted in this call reach `max_new_buys_per_day` (`max buys per day`). Every accepted buy counts, including an add to a name already held. Rejected, expired, and cancelled buys do not.
 14. Drop whatever remains below `MIN_ORDER_USD`. The reason is `below $5 minimum` when the request itself is under the default minimum, and the clip reason when a clip is what pushed it under.
 
 Exactly at a cap is kept. One cent over is clipped down to the cap. A buy that is kept after a clip records the clip that set its size. The numbers are read from `RISK_LIMITS`. `MIN_ORDER_USD` and `COMMISSION_USD` come from settings.
@@ -889,6 +895,7 @@ AGENT_DAILY_TOKEN_BUDGET=60000
 STARTING_CASH=1000   SLIPPAGE_BPS=5   COMMISSION_USD=0
 FILL_TIMEOUT_MINUTES=30   EVENT_IMPACT_THRESHOLD=0.7   MAX_EVENT_CYCLES_PER_DAY=3
 MIN_ORDER_USD=5
+LEAGUE_CYCLES_ENABLED=1
 ```
 
 `DATA_DELAY_MINUTES=0` is the Week 1 default. Set it to 15 only when live play uses Massive Starter (section 7.2). There are no `ALPACA_*` settings. The Massive key is the existing app setting `MARKET_API_KEY`, with `MARKET_BASE_URL` and `MARKET_REQUESTS_PER_MINUTE` (default 5). League settings do not copy that key. `DATABASE_URL` is the app's sync URL. Local development uses `postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot`. The app opens one engine from it, and League uses `SessionLocal`. There is no `LEAGUE_DATABASE_URL`. League tests use `LEAGUE_TEST_DATABASE_URL`, default `postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test`. That name is a test environment variable, not an app setting. The QA downgrade runs there so it cannot drop bars in the dev database. There are no Supabase settings. `UNIVERSE_PATH` is the loader input (section 7.1). `SEASON_WEEKS` is still a field on `LeagueSettings` from Week 1. The arena does not read it and does not reset portfolios. `LLM_FAST_MODEL` and `LLM_STRONG_MODEL` are the same: still on the settings object, not what the roster uses. The roster column `llm_model` is the model id.
@@ -912,7 +919,7 @@ Structured logs (`structlog`) with `cycle_id`, `agent_id`, `order_id`.
 
 From Week 2, every cycle writes:
 
-- tokens in, tokens out, and cost in USD
+- tokens in, tokens out, and cost in USD. The process counters are `quantpilot_league_tokens_in_total{agent}` and `quantpilot_league_tokens_out_total{agent}`. The agent label is the roster name. There is no direction label.
 - latency, from `started_at` to `finished_at`
 - proposals made
 - proposals rejected by validation, each with the rule that failed

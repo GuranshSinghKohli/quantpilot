@@ -29,7 +29,17 @@ from app.league.config import LeagueSettings
 from app.league.graph_seed import THEME_IDS
 from app.league.llm import TEMPERATURE, BudgetHold, LeagueLLMError
 from app.league.llm_prices import flag_backtest_window, load_price_catalog
-from app.league.models import Agent, AgentCycle, Bar, ImpactEvent, Order, Rationale
+from app.league.models import (
+    Agent,
+    AgentCycle,
+    DailyClose,
+    ImpactEvent,
+    Order,
+    Portfolio,
+    Rationale,
+    Split,
+    SplitStatus,
+)
 from app.league.paths import (
     Hop,
     PathResult,
@@ -41,6 +51,7 @@ from app.league.paths import (
     validate_path as default_validate_path,
 )
 from app.league.repo.bars import latest_known_prices
+from app.league.returns import adjusted_closes, session_closed
 from app.league.repo.orders import create_order
 from app.league.repo.portfolios import get_portfolio
 from app.league.sim.calendar import CalendarUnavailable
@@ -52,10 +63,13 @@ from app.league.sim.risk import (
     Proposal,
     RiskOrder,
     apply_risk,
+    filled_buys_on,
+    open_buys_on,
 )
 from app.league.universe import Universe, UniverseTickerNotFound
 from app.observability.logger import get_logger, log_event
 from app.pipeline.kafka.producer import OutboundMessage
+from app.pipeline.metrics import Metrics
 
 logger = get_logger("league.cycle")
 
@@ -229,6 +243,10 @@ class Finish:
     orders: list[tuple[Parsed, RiskOrder]] = field(default_factory=list)
     proposals_made: int = 0
     latency_ms: int | None = None
+    pending: list[Verdict] = field(default_factory=list)
+    tradable: set[str] | None = None
+    universe: Universe | None = None
+    settings: LeagueSettings | None = None
 
 
 def prompt_hash(system: str, user: str, schema_version: str, temperature: float) -> str:
@@ -442,12 +460,18 @@ def run_event_cycle(
     claimed_at: datetime | None = None,
     window_start: date | None = None,
     before_claim: Callable[[], None] | None = None,
+    before_persist: Callable[[], None] | None = None,
+    after_claim: Callable[[bool], None] | None = None,
     persist_hook: Callable[[], None] | None = None,
     settings: LeagueSettings | None = None,
+    metrics: Metrics | None = None,
 ) -> AgentCycle:
     """Claim the event, call the model at most twice, and write one cycle."""
     if game_time.tzinfo is None:
         raise ValueError("game_time must be timezone-aware")
+    desk = settings if settings is not None else LeagueSettings()
+    if not desk.LEAGUE_CYCLES_ENABLED:
+        raise CycleAbort("cycles_disabled")
     if before_claim is not None:
         before_claim()
     stamp = game_time if claimed_at is None else claimed_at
@@ -465,16 +489,26 @@ def run_event_cycle(
         prompt_version=version,
         cutoff_flag=cutoff,
     )
+    if after_claim is not None:
+        after_claim(owned)
     if not owned:
         return cycle
-    desk = settings if settings is not None else LeagueSettings()
+    if _event_cycles_today(session, agent.id, game_time, cycle.id) >= desk.MAX_EVENT_CYCLES_PER_DAY:
+        cycle.status = "completed"
+        cycle.error = "event_cap"
+        cycle.is_hold = True
+        cycle.attempts = 0
+        cycle.finished_at = stamp
+        session.commit()
+        _record_cycle(metrics, agent, cycle, "event")
+        return cycle
     cap = desk.AGENT_DAILY_TOKEN_BUDGET if budget is None else budget
     try:
         finish = _run(
             session,
             agent=agent,
             portfolio_id=portfolio_id,
-            event=event,
+            event_key=event_id,
             game_time=game_time,
             mode=mode,
             universe=universe,
@@ -503,7 +537,11 @@ def run_event_cycle(
             attempts=0,
             finished_at=stamp,
         )
-        return session.get(AgentCycle, cycle.id)
+        stored = session.get(AgentCycle, cycle.id)
+        _record_cycle(metrics, agent, stored, "event")
+        return stored
+    if before_persist is not None:
+        before_persist()
     wrote = _persist(session, cycle.id, finish, game_time, portfolio_id, persist_hook)
     if wrote and finish.orders and publish is not None:
         try:
@@ -523,6 +561,116 @@ def run_event_cycle(
         tokens_out=stored.tokens_out,
         cost_status=stored.cost_status,
     )
+    _record_cycle(metrics, agent, stored, "event")
+    return stored
+
+
+def run_slot_cycle(
+    session: Session,
+    *,
+    agent: Agent,
+    portfolio_id: uuid.UUID,
+    slot_key: str,
+    game_time: datetime,
+    mode: str,
+    universe: Universe,
+    client: Any,
+    interest: set[str] | None = None,
+    graph_down: bool = False,
+    cypher=None,
+    validate=default_validate_path,
+    shadow=default_shadow_link,
+    candidates=default_candidate_paths,
+    news: Sequence[VisibleNews] | None = None,
+    news_text: dict[str, str] | None = None,
+    calendar=None,
+    publish: Callable[[OutboundMessage], None] | None = None,
+    budget: int | None = None,
+    claimed_at: datetime | None = None,
+    window_start: date | None = None,
+    before_claim: Callable[[], None] | None = None,
+    before_persist: Callable[[], None] | None = None,
+    after_claim: Callable[[bool], None] | None = None,
+    persist_hook: Callable[[], None] | None = None,
+    settings: LeagueSettings | None = None,
+    metrics: Metrics | None = None,
+) -> AgentCycle:
+    """Claim ``(agent_id, slot_key)`` and run the same cycle as an event."""
+    if game_time.tzinfo is None:
+        raise ValueError("game_time must be timezone-aware")
+    if not slot_key:
+        raise ValueError("slot_key is required")
+    desk = settings if settings is not None else LeagueSettings()
+    if not desk.LEAGUE_CYCLES_ENABLED:
+        raise CycleAbort("cycles_disabled")
+    if before_claim is not None:
+        before_claim()
+    stamp = game_time if claimed_at is None else claimed_at
+    if stamp.tzinfo is None:
+        raise ValueError("claimed_at must be timezone-aware")
+    template = system_template(bool(agent.grounding_enabled))
+    version = prompt_hash(template, USER_TEMPLATE, OUTPUT_SCHEMA_VERSION, TEMPERATURE)
+    cutoff = _cutoff(agent.llm_model, mode, game_time, window_start)
+    cycle, owned = _claim_slot(
+        session,
+        agent_id=agent.id,
+        slot_key=slot_key,
+        claimed_at=stamp,
+        prompt_version=version,
+        cutoff_flag=cutoff,
+    )
+    if after_claim is not None:
+        after_claim(owned)
+    if not owned:
+        return cycle
+    cap = desk.AGENT_DAILY_TOKEN_BUDGET if budget is None else budget
+    try:
+        finish = _run(
+            session,
+            agent=agent,
+            portfolio_id=portfolio_id,
+            event_key=slot_key,
+            game_time=game_time,
+            mode=mode,
+            universe=universe,
+            client=client,
+            cycle=cycle,
+            interest=interest,
+            graph_down=graph_down,
+            cypher=cypher,
+            validate=validate,
+            shadow=shadow,
+            candidates=candidates,
+            news=news,
+            news_text=news_text,
+            calendar=calendar,
+            budget=cap,
+            settings=desk,
+            prompt_version=version,
+            template=template,
+        )
+    except CycleAbort as exc:
+        _mark(
+            session,
+            cycle.id,
+            status="failed",
+            error=exc.error,
+            attempts=0,
+            finished_at=stamp,
+        )
+        stored = session.get(AgentCycle, cycle.id)
+        _record_cycle(metrics, agent, stored, "slot")
+        return stored
+    if before_persist is not None:
+        before_persist()
+    wrote = _persist(session, cycle.id, finish, game_time, portfolio_id, persist_hook)
+    if wrote and finish.orders and publish is not None:
+        try:
+            publish_unpublished_orders(session, publish, cycle_id=cycle.id)
+        except Exception:
+            session.rollback()
+    stored = session.get(AgentCycle, cycle.id)
+    _record_cycle(metrics, agent, stored, "slot")
     return stored
 
 
@@ -568,6 +716,51 @@ def _claim(
     return cycle, True
 
 
+def _claim_slot(
+    session: Session,
+    *,
+    agent_id: uuid.UUID,
+    slot_key: str,
+    claimed_at: datetime,
+    prompt_version: str,
+    cutoff_flag: str | None,
+) -> tuple[AgentCycle, bool]:
+    existing = _find_slot(session, agent_id, slot_key)
+    if existing is not None:
+        return existing, False
+    cycle = AgentCycle(
+        agent_id=agent_id,
+        trigger="scheduled",
+        event_id=None,
+        slot_key=slot_key,
+        started_at=claimed_at,
+        status="running",
+        prompt_version=prompt_version,
+        cutoff_flag=cutoff_flag,
+        cost_status="unknown",
+        cost_usd=None,
+    )
+    session.add(cycle)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        existing = _find_slot(session, agent_id, slot_key)
+        if existing is None:
+            raise
+        return existing, False
+    return cycle, True
+
+
+def _find_slot(session: Session, agent_id: uuid.UUID, slot_key: str) -> AgentCycle | None:
+    return session.scalar(
+        select(AgentCycle).where(
+            AgentCycle.agent_id == agent_id,
+            AgentCycle.slot_key == slot_key,
+        )
+    )
+
+
 def _find(session: Session, agent_id: uuid.UUID, event_id: str) -> AgentCycle | None:
     return session.scalar(
         select(AgentCycle).where(
@@ -582,7 +775,7 @@ def _run(
     *,
     agent: Agent,
     portfolio_id: uuid.UUID,
-    event: ImpactEvent,
+    event_key: str,
     game_time: datetime,
     mode: str,
     universe: Universe,
@@ -643,11 +836,11 @@ def _run(
             )
         except GraphUnavailable as exc:
             raise CycleAbort("graph_unavailable") from exc
-    seed = cycle_seed(str(event.id), agent.llm_model, agent.style, agent.risk_level)
+    seed = cycle_seed(event_key, agent.llm_model, agent.style, agent.risk_level)
     system = template.format(style=agent.style, risk=agent.risk_level)
     user = _user_message(
         game_time=game_time,
-        event_id=str(event.id),
+        event_id=event_key,
         cash=view.portfolio.cash,
         held=held,
         marks=marks,
@@ -743,7 +936,7 @@ def _run(
         entity_down=entity_down,
         settings=settings,
         portfolio_cash=view.portfolio.cash,
-        event_id=str(event.id),
+        event_id=event_key,
         paths=paths,
         portfolio_id=portfolio_id,
     )
@@ -1133,6 +1326,10 @@ def _finish_from_verdicts(
         orders=orders,
         proposals_made=proposals_made,
         latency_ms=_latency(started),
+        pending=valid,
+        tradable=tradable,
+        universe=universe,
+        settings=settings,
     )
 
 
@@ -1416,6 +1613,13 @@ def _risk(
     )
     snapshot = PortfolioSnapshot(cash=cash, positions=held)
     day = game_time.astimezone(_NY).date()
+    book = session.scalars(
+        select(Order).where(
+            Order.portfolio_id == portfolio_id,
+            Order.source == "agent",
+            Order.side == "buy",
+        )
+    ).all()
     try:
         kept, skipped = apply_risk(
             proposals,
@@ -1428,8 +1632,9 @@ def _risk(
                 tickers=frozenset(agent.excluded_tickers),
                 sectors=frozenset(agent.excluded_sectors),
             ),
-            _buys_today(session, portfolio_id, day),
+            filled_buys_on(book, day, _NY),
             settings,
+            open_buys_on(book, day, _NY, settings.COMMISSION_USD),
         )
     except MissingPrice as exc:
         raise CycleAbort("price_unavailable") from exc
@@ -1452,6 +1657,30 @@ def _persist(
 ) -> bool:
     tokens_in, tokens_out, cost_usd, cost_status = combine_usage(finish.usage)
     try:
+        session.scalar(select(Portfolio).where(Portfolio.id == portfolio_id).with_for_update())
+        session.expire_all()
+        if finish.pending and finish.universe is not None and finish.settings is not None:
+            cycle_row = session.get(AgentCycle, cycle_id)
+            agent = session.get(Agent, cycle_row.agent_id)
+            view = get_portfolio(session, portfolio_id)
+            held = tuple(
+                PositionSnapshot(row.ticker, row.qty, row.avg_cost) for row in view.positions
+            )
+            orders, drops = _risk(
+                finish.pending,
+                held=held,
+                marks={},
+                cash=view.portfolio.cash,
+                tradable=finish.tradable or set(),
+                universe=finish.universe,
+                agent=agent,
+                settings=finish.settings,
+                session=session,
+                game_time=game_time,
+                portfolio_id=portfolio_id,
+            )
+            finish.orders = orders
+            finish.drops = drops
         cycle = session.get(AgentCycle, cycle_id)
         _apply_finish(cycle, finish, tokens_in, tokens_out, cost_usd, cost_status)
         _insert_orders(session, cycle, finish, game_time, portfolio_id)
@@ -1459,6 +1688,14 @@ def _persist(
             hook()
         session.commit()
         return True
+    except CycleAbort as exc:
+        session.rollback()
+        cycle = session.get(AgentCycle, cycle_id)
+        _apply_finish(cycle, finish, tokens_in, tokens_out, cost_usd, cost_status)
+        cycle.status = "failed"
+        cycle.error = exc.error
+        session.commit()
+        return False
     except Exception:
         session.rollback()
         cycle = session.get(AgentCycle, cycle_id)
@@ -1726,18 +1963,41 @@ def _news_names(news: Sequence[VisibleNews]) -> set[str]:
 
 
 def _closes(session, ticker: str, game_time: datetime, cache: dict[str, list[Decimal]]) -> list[Decimal]:
+    """Closed-session daily closes, adjusted for splits known by game_time.
+
+    An empty list is ``return_unavailable``: missing history, a missing split
+    status, or an ambiguous split. Minute bars are not the style source.
+    """
     if ticker in cache:
         return cache[ticker]
-    cutoff = game_time - timedelta(minutes=1)
-    rows = session.execute(
-        select(Bar.t, Bar.c).where(Bar.ticker == ticker, Bar.t <= cutoff).order_by(Bar.t.asc())
+    status = session.get(SplitStatus, ticker)
+    if status is None or status.status != "complete":
+        cache[ticker] = []
+        return cache[ticker]
+    from app.league.sim.xnys import XNYSCalendar
+
+    calendar = XNYSCalendar()
+    stored = session.execute(
+        select(DailyClose.session_date, DailyClose.c)
+        .where(DailyClose.ticker == ticker)
+        .order_by(DailyClose.session_date.asc())
     ).all()
-    by_day: dict[date, Decimal] = {}
-    for when, close in rows:
-        by_day[when.astimezone(_NY).date()] = close
-    series = [by_day[day] for day in sorted(by_day)]
-    cache[ticker] = series
-    return series
+    visible: list[tuple[date, Decimal]] = []
+    for session_date, close in stored:
+        try:
+            closed = session_closed(calendar, session_date, game_time)
+        except CalendarUnavailable:
+            cache[ticker] = []
+            return cache[ticker]
+        if closed:
+            visible.append((session_date, close))
+    splits = session.execute(
+        select(Split.execution_date, Split.split_from, Split.split_to).where(Split.ticker == ticker)
+    ).all()
+    game_day = game_time.astimezone(_NY).date()
+    series = adjusted_closes(visible, list(splits), game_day=game_day)
+    cache[ticker] = [] if series is None else series
+    return cache[ticker]
 
 
 def _spent(session, agent_id, game_time, cycle_id) -> int:
@@ -1755,15 +2015,49 @@ def _spent(session, agent_id, game_time, cycle_id) -> int:
     return sum(tokens_in + tokens_out for tokens_in, tokens_out in rows)
 
 
-def _buys_today(session, portfolio_id: uuid.UUID, day: date) -> int:
+def _event_cycles_today(session, agent_id, game_time, cycle_id) -> int:
+    day = game_time.astimezone(_NY).date()
+    start = datetime(day.year, day.month, day.day, tzinfo=_NY)
+    end = start + timedelta(days=1)
     rows = session.scalars(
-        select(Order).where(
-            Order.portfolio_id == portfolio_id,
-            Order.source == "agent",
-            Order.side == "buy",
+        select(AgentCycle.id).where(
+            AgentCycle.agent_id == agent_id,
+            AgentCycle.id != cycle_id,
+            AgentCycle.event_id.is_not(None),
+            AgentCycle.started_at >= start,
+            AgentCycle.started_at < end,
         )
     ).all()
-    return sum(1 for order in rows if order.game_time.astimezone(_NY).date() == day)
+    return len(rows)
+
+
+def _record_cycle(metrics: Metrics | None, agent: Agent, cycle: AgentCycle, kind: str) -> None:
+    if metrics is None or cycle is None:
+        return
+    grounding = "grounded" if agent.grounding_enabled else "ungrounded"
+    metrics.inc(
+        "league_cycles_total",
+        status=cycle.status,
+        kind=grounding,
+        event_type=kind,
+    )
+    if cycle.attempts == 2:
+        metrics.inc("league_retries_total")
+    if cycle.is_hold:
+        metrics.inc("league_holds_total")
+    metrics.inc("league_tokens_in_total", cycle.tokens_in or 0, agent=agent.name)
+    metrics.inc("league_tokens_out_total", cycle.tokens_out or 0, agent=agent.name)
+    if cycle.cost_usd is not None:
+        metrics.inc(
+            "league_cost_usd_sum",
+            float(cycle.cost_usd),
+            agent=agent.name,
+            status=cycle.cost_status,
+        )
+    for shadow in cycle.shadow_results or []:
+        result = shadow.get("status") if isinstance(shadow, dict) else None
+        if result in {"linked", "unlinked", "unknown"}:
+            metrics.inc("league_shadow_total", kind=grounding, result=result)
 
 
 def _usage_from(obj) -> Usage:

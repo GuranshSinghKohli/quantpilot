@@ -682,6 +682,24 @@ def _resolve(path: str | Path | None, default: str) -> Path:
     return resolved
 
 
+def republish_unpublished_impacts(
+    session: Session,
+    publish: Callable[[OutboundMessage], None],
+) -> int:
+    """Send impact rows whose outbox flag is still false, then set the flag."""
+    rows = session.scalars(
+        select(ImpactEvent)
+        .where(ImpactEvent.kafka_published.is_(False))
+        .order_by(ImpactEvent.created_at.asc(), ImpactEvent.id.asc())
+    ).all()
+    sent = 0
+    for row in rows:
+        _send(session, row, publish, None)
+        session.commit()
+        sent += 1
+    return sent
+
+
 def _ticker_list(value: object) -> tuple[str, ...]:
     if value is None:
         return ()
