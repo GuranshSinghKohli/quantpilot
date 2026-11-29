@@ -685,6 +685,65 @@ def test_two_malformed_responses_fail_with_no_order() -> None:
         assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
 
 
+def _span(session, ticker: str, *, oldest: Decimal, newest: Decimal, days: int = 21) -> None:
+    cursor = WHEN
+    rows = []
+    made = 0
+    while made < days:
+        if cursor.weekday() < 5:
+            close = newest if made == 0 else oldest
+            rows.append(
+                BarInput(
+                    ticker,
+                    cursor - timedelta(minutes=30),
+                    close,
+                    close,
+                    close,
+                    close,
+                    Decimal("1000"),
+                    "test",
+                )
+            )
+            made += 1
+        cursor -= timedelta(days=1)
+    upsert_bars(session, rows)
+
+
+def test_value_tilt_rejects_a_return_above_25pct_and_keeps_exactly_25pct() -> None:
+    with _session() as (session, _factory, bag):
+        kept = _desk(session, bag, grounding=False, style="value_tilt", name="tilt-exact")
+        _span(session, "QQA", oldest=Decimal("100"), newest=Decimal("125"))
+        bag["tickers"].append("QQA")
+        session.commit()
+        exact = Script([_result([_proposal("QQA", news=(kept["news_id"],))])])
+        cycle, _sent = _run(session, kept, exact)
+        assert len(exact.calls) == 1
+        assert cycle.status == "completed"
+        assert cycle.attempts == 1
+        assert cycle.rejection_reasons == []
+        assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is not None
+
+    with _session() as (session, _factory, bag):
+        over = _desk(session, bag, grounding=False, style="value_tilt", name="tilt-over")
+        _span(session, "QQC", oldest=Decimal("100"), newest=Decimal("125.01"))
+        bag["tickers"].append("QQC")
+        session.commit()
+        bad = _proposal("QQC", news=(over["news_id"],))
+        script = Script([_result([bad]), _result([bad])])
+        rejected, _sent = _run(session, over, script)
+        assert len(script.calls) == 2
+        assert rejected.status == "failed"
+        assert rejected.error == "validation_failed"
+        assert rejected.attempts == 2
+        assert rejected.first_attempt_rejects == [
+            {"ticker": "QQC", "reason": "value_tilt_20d_above_25pct"}
+        ]
+        assert rejected.rejection_reasons == [
+            {"ticker": "QQC", "reason": "value_tilt_20d_above_25pct"}
+        ]
+        assert session.scalar(select(Order).where(Order.cycle_id == rejected.id)) is None
+
+
 def test_return_unavailable_does_not_retry() -> None:
     with _session() as (session, _factory, bag):
         built = _desk(session, bag, grounding=False, style="momentum")
