@@ -3,7 +3,8 @@
 After ``REPLAY_START_HOUR_ET:REPLAY_START_MINUTE_ET`` (default 00:30 America/New_York)
 the previous completed XNYS session is replayed on a ``ManualClock``:
 
-1. The grouped daily close for that session, if it is not stored yet.
+1. The grouped daily close for that session, if it is not stored yet. A session
+   date is requested only after ``eod_available`` (00:30 ET the next calendar day).
 2. The rolling split refresh (today−lookback through today+lookahead).
 3. News published during that session, through the existing Massive news
    adapter, scored into ``league.impact_events``. The request count is on
@@ -33,7 +34,7 @@ bars: the slot and event claims already own that.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from typing import Any, Sequence
 from zoneinfo import ZoneInfo
 
@@ -45,7 +46,7 @@ from app.league.corporate import apply_due_splits
 from app.league.cycle import run_event_cycle, run_slot_cycle
 from app.league.jobs import fill_open_orders, submit_stop_losses, write_equity_snapshot
 from app.league.locks import MemoryLock
-from app.league.market.daily_closes import completed_sessions
+from app.league.market.daily_closes import eod_available, ready_sessions
 from app.league.market.massive_data import fetch_minute_bars
 from app.league.market.refresh import refresh_market
 from app.league.models import ImpactEvent, Order, Position
@@ -70,6 +71,11 @@ class ReplayReport:
     cycles: int
     news_requests: int = 0
     events_stored: int = 0
+    skipped_not_available: int = 0
+
+
+# ret_20d divides the newest close by the close 21 sessions earlier.
+_STYLE_CLOSES = 21
 
 
 def replay_ready(now: datetime, settings: LeagueSettings | None = None) -> bool:
@@ -148,19 +154,23 @@ def session_tickers(session: Session, session_date: date, calendar) -> tuple[str
 
 
 def session_ready(now: datetime, session_date: date, settings: LeagueSettings | None = None) -> bool:
-    """True once New York time has reached 00:30 ET on the day after ``session_date``."""
-    if now.tzinfo is None:
-        raise ValueError("now must be timezone-aware")
-    desk = settings if settings is not None else LeagueSettings()
-    ready_at = datetime(
-        session_date.year,
-        session_date.month,
-        session_date.day,
-        desk.REPLAY_START_HOUR_ET,
-        desk.REPLAY_START_MINUTE_ET,
-        tzinfo=_NY,
-    ) + timedelta(days=1)
-    return now >= ready_at
+    """True once :func:`eod_available` says this session's end-of-day data may be requested."""
+    return eod_available(now, session_date, settings)
+
+
+def required_close_dates(calendar, session_date: date) -> frozenset[date]:
+    """The replay session and the prior sessions a 20-day style return reads.
+
+    A provider error on one of these dates stops the run. A date outside this
+    set is optional: an early-data refusal is skipped.
+    """
+    found = [session_date]
+    cursor = session_date
+    while len(found) < _STYLE_CLOSES + 1:
+        cursor = date.fromordinal(cursor.toordinal() - 1)
+        if calendar.session_bounds(cursor) is not None:
+            found.append(cursor)
+    return frozenset(found)
 
 
 def run_replay_t1(
@@ -194,7 +204,7 @@ def run_replay_t1(
     if on is None:
         if not replay_ready(now, desk):
             raise ReplayNotReady("replay starts at the configured New York time")
-        finished = completed_sessions(calendar, now, 1)
+        finished = ready_sessions(calendar, now, 1, desk)
         if not finished:
             raise ReplayNotReady("no completed session")
         session_date = finished[0]
@@ -207,6 +217,7 @@ def run_replay_t1(
     names = tuple(listing.ticker for listing in universe.listings)
     news_requests = 0
     events_stored = 0
+    skipped_not_available = 0
     if fetch:
         report = refresh_market(
             session,
@@ -216,9 +227,11 @@ def run_replay_t1(
             calendar,
             base_url=base_url,
             settings=desk,
+            required=required_close_dates(calendar, session_date),
         )
         close_calls = report.close_calls
         split_calls = report.split_calls
+        skipped_not_available = report.skipped_not_available
     else:
         close_calls = 0
         split_calls = 0
@@ -245,11 +258,14 @@ def run_replay_t1(
             merged = dict(cycle_kwargs.get("news_text") or {})
             merged.update(news_report.texts)
             cycle_kwargs["news_text"] = merged
-    # The grouped refresh covers the lookback. This session is inside it once
-    # its close is at or before ``now``, which is how it was chosen.
+    # Grouped closes for this session were requested only after eod_available.
     needed = session_tickers(session, session_date, calendar)
     minute_requests = (
-        _ensure_bars(session, market, needed, session_date, calendar, base_url) if fetch else 0
+        _ensure_bars(
+            session, market, needed, session_date, calendar, base_url, now, settings=desk
+        )
+        if fetch
+        else 0
     )
     from app.league.sim.clock import ManualClock
 
@@ -288,6 +304,8 @@ def run_replay_t1(
                 session_date,
                 calendar,
                 base_url,
+                now,
+                settings=desk,
             )
         fill_open_orders(
             session, lock, clock.now(), clock, calendar, desk, portfolio_ids=tuple(portfolio_ids)
@@ -310,6 +328,8 @@ def run_replay_t1(
             session_date,
             calendar,
             base_url,
+            now,
+            settings=desk,
         )
     fill_open_orders(
         session, lock, clock.now(), clock, calendar, desk, portfolio_ids=tuple(portfolio_ids)
@@ -324,6 +344,7 @@ def run_replay_t1(
         cycles=cycles,
         news_requests=news_requests,
         events_stored=events_stored,
+        skipped_not_available=skipped_not_available,
     )
 
 
@@ -407,8 +428,22 @@ def _has_session_bar(session: Session, ticker: str, session_date: date, calendar
     return found is not None
 
 
-def _ensure_bars(session, client, tickers: Sequence[str], session_date: date, calendar, base_url: str) -> int:
-    """Fetch minute bars that are not stored yet. A failed ticker is skipped."""
+def _ensure_bars(
+    session,
+    client,
+    tickers: Sequence[str],
+    session_date: date,
+    calendar,
+    base_url: str,
+    now: datetime,
+    settings: LeagueSettings | None = None,
+) -> int:
+    """Fetch minute bars that are not stored yet. A failed ticker is skipped.
+
+    The request is made only when :func:`eod_available` is true for ``session_date``.
+    """
+    if not eod_available(now, session_date, settings):
+        return 0
     calls = 0
     for ticker in tickers:
         if _has_session_bar(session, ticker, session_date, calendar):

@@ -29,12 +29,13 @@ not mean a later execution date is loaded.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, Sequence
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from app.league.config import LeagueSettings
 from app.league.sim.calendar import MarketCalendar
 
 _NY = ZoneInfo("America/New_York")
@@ -87,6 +88,47 @@ def completed_sessions(calendar: MarketCalendar, as_of: datetime, count: int) ->
     while len(found) < count:
         bounds = calendar.session_bounds(cursor)
         if bounds is not None and bounds[1] <= as_of:
+            found.append(cursor)
+        cursor = date.fromordinal(cursor.toordinal() - 1)
+    return tuple(reversed(found))
+
+
+def eod_available(now: datetime, session_date: date, settings: LeagueSettings | None = None) -> bool:
+    """True once New York time has reached 00:30 ET on the day after ``session_date``.
+
+    Grouped closes, minute bars, and the session dates a backfill will request
+    all use this function. A session that has already closed is not enough:
+    Stocks Basic refuses that date until the next calendar day.
+    """
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    desk = settings if settings is not None else LeagueSettings()
+    ready_at = datetime(
+        session_date.year,
+        session_date.month,
+        session_date.day,
+        desk.REPLAY_START_HOUR_ET,
+        desk.REPLAY_START_MINUTE_ET,
+        tzinfo=_NY,
+    ) + timedelta(days=1)
+    return now >= ready_at
+
+
+def ready_sessions(
+    calendar: MarketCalendar,
+    as_of: datetime,
+    count: int,
+    settings: LeagueSettings | None = None,
+) -> tuple[date, ...]:
+    """The last ``count`` sessions for which :func:`eod_available` is true."""
+    if as_of.tzinfo is None:
+        raise ValueError("as_of must be timezone-aware")
+    if count < 1:
+        raise ValueError("count must be positive")
+    found: list[date] = []
+    cursor = as_of.astimezone(_NY).date()
+    while len(found) < count:
+        if calendar.session_bounds(cursor) is not None and eod_available(as_of, cursor, settings):
             found.append(cursor)
         cursor = date.fromordinal(cursor.toordinal() - 1)
     return tuple(reversed(found))

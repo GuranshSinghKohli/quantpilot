@@ -32,9 +32,10 @@ from app.db.session import SessionLocal  # noqa: E402
 from app.league.local_url import assert_localhost_database_url  # noqa: E402
 from app.league.market.daily_closes import (  # noqa: E402
     MassiveResponseError,
-    completed_sessions,
+    eod_available,
     fetch_grouped_close,
     fetch_splits,
+    ready_sessions,
     session_is_stored,
     store_closes,
     store_splits,
@@ -93,7 +94,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     calendar = XNYSCalendar()
-    sessions = completed_sessions(calendar, as_of, args.sessions)
+    # ready_sessions is the list form of eod_available: a session is requested
+    # only after 00:30 ET on the next calendar day.
+    sessions = tuple(
+        day for day in ready_sessions(calendar, as_of, args.sessions) if eod_available(as_of, day)
+    )
     host = urlsplit(settings.MARKET_BASE_URL).hostname or ""
     print(f"provider host: {host}", flush=True)
     print(f"sessions: {sessions[0].isoformat()} .. {sessions[-1].isoformat()} ({len(sessions)})", flush=True)

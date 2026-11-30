@@ -4,17 +4,22 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from app.league.market.daily_closes import (
     MassiveResponseError,
     completed_sessions,
+    eod_available,
     fetch_grouped_close,
     fetch_splits,
     grouped_path,
+    ready_sessions,
 )
 from app.league.sim.xnys import XNYSCalendar
+
+_NY = ZoneInfo("America/New_York")
 
 
 class FakeClient:
@@ -105,3 +110,22 @@ def test_splits_reference_fields_and_ambiguous_ratio() -> None:
 def test_completed_sessions_hide_a_session_that_has_not_closed() -> None:
     as_of = datetime(2026, 11, 20, 20, 30, tzinfo=timezone.utc)
     assert completed_sessions(XNYSCalendar(), as_of, 1) == (date(2026, 11, 19),)
+
+
+def test_eod_available_opens_at_00_30_et_the_next_calendar_day() -> None:
+    session = date(2026, 11, 30)
+    assert eod_available(datetime(2026, 11, 30, 18, 6, tzinfo=_NY), session) is False
+    assert eod_available(datetime(2026, 12, 1, 0, 29, tzinfo=_NY), session) is False
+    assert eod_available(datetime(2026, 12, 1, 0, 30, tzinfo=_NY), session) is True
+    assert eod_available(datetime(2026, 12, 1, 0, 31, tzinfo=_NY), session) is True
+    with pytest.raises(ValueError):
+        eod_available(datetime(2026, 11, 30, 18, 6), session)
+
+
+def test_a_closed_session_is_not_ready_until_the_next_morning() -> None:
+    """18:06 ET is after the close. Grouped data still waits until 00:30 ET tomorrow."""
+    as_of = datetime(2026, 11, 30, 18, 6, tzinfo=_NY)
+    assert completed_sessions(XNYSCalendar(), as_of, 1) == (date(2026, 11, 30),)
+    assert ready_sessions(XNYSCalendar(), as_of, 1) == (date(2026, 11, 27),)
+    later = datetime(2026, 12, 1, 0, 31, tzinfo=_NY)
+    assert ready_sessions(XNYSCalendar(), later, 1) == (date(2026, 11, 30),)

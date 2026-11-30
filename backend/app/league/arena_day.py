@@ -183,6 +183,7 @@ def render_day_report(
             f"minute={replay.minute_requests} on_demand={replay.on_demand_requests} "
             f"total={replay.news_requests + replay.close_calls + replay.split_calls + replay.minute_requests + replay.on_demand_requests}"
         ),
+        f"skipped_not_available {replay.skipped_not_available}",
         f"events_stored {replay.events_stored}",
         "cycles",
     ]

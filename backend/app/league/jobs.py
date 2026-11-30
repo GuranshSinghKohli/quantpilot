@@ -88,7 +88,7 @@ def refresh_closes_and_splits(
     base_url: str,
     settings: LeagueSettings | None = None,
 ) -> RefreshReport:
-    """Grouped closes for the lookback, and a split refresh through today+lookahead."""
+    """Grouped closes the end-of-day rule allows, and a split refresh through today+lookahead."""
     token = lock_token()
     if not lock.acquire("market-refresh", token, REFRESH_TTL, now):
         return RefreshReport(0, 0, 0, ())

@@ -40,13 +40,14 @@ from app.league.arena_day import (  # noqa: E402
 from app.league.config import LeagueSettings  # noqa: E402
 from app.league.cycle import ProposalBatch  # noqa: E402
 from app.league.local_url import LeagueDatabaseRefused  # noqa: E402
-from app.league.market.daily_closes import completed_sessions  # noqa: E402
+from app.league.market.daily_closes import ready_sessions  # noqa: E402
 from app.league.market.massive_data import MarketKeyMissing, build_massive_client  # noqa: E402
 from app.league.neo4j_guard import (  # noqa: E402
     ArenaGraphRefused,
     LeagueNeo4jRefused,
     open_seeded_dev_graph,
 )
+from app.league.market.refresh import MarketDataUnavailable  # noqa: E402
 from app.league.replay_t1 import ReplayNotReady, run_replay_t1  # noqa: E402
 from app.league.roster import FREE_ROSTER_PATH, DEFAULT_ROSTER_PATH, RosterError, load_roster  # noqa: E402
 from app.league.session_news import NewsKeyMissing, load_trade_edges  # noqa: E402
@@ -103,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
             print("date must be YYYY-MM-DD", file=sys.stderr)
             return 2
     else:
-        finished = completed_sessions(calendar, now, 1)
+        finished = ready_sessions(calendar, now, 1)
         if not finished:
             print("no completed session", file=sys.stderr)
             return 2
@@ -197,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     except (
         ReplayNotReady,
+        MarketDataUnavailable,
         LeagueDatabaseRefused,
         LeagueNeo4jRefused,
         ArenaGraphRefused,
