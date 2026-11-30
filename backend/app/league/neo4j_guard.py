@@ -113,3 +113,20 @@ def open_seeded_dev_graph(uri: str, open_cypher):
             close()
         raise
     return driver, cypher
+
+
+# Neo4j 5 classifies UnknownPropertyKey as UNRECOGNIZED. Some stored edges
+# have no valid_to, and the date filter reads r.valid_to. Driver 5.28 accepts
+# notifications_disabled_categories on GraphDatabase.driver (stable since 5.7).
+LEAGUE_DRIVER_NOTIFICATIONS = ("UNRECOGNIZED",)
+
+
+def league_driver(uri: str, auth):
+    """The arena driver. UNRECOGNIZED notifications are not returned."""
+    from neo4j import GraphDatabase
+
+    return GraphDatabase.driver(
+        uri,
+        auth=auth,
+        notifications_disabled_categories=list(LEAGUE_DRIVER_NOTIFICATIONS),
+    )

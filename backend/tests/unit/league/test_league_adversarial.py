@@ -255,8 +255,9 @@ def test_omitted_system_flag_defaults_false_and_rejects_empty_news(league_conn) 
         league_conn,
         "ck_rationales_news_or_system",
         """
-        INSERT INTO league.rationales (id, cycle_id, summary, confidence, graph_path, validated)
-        VALUES (:id, :cycle_id, 'because', 0.5, '["n1"]'::jsonb, true)
+        INSERT INTO league.rationales
+            (id, cycle_id, summary, confidence, graph_path, validated, grounding_kind)
+        VALUES (:id, :cycle_id, 'because', 0.5, '["n1"]'::jsonb, true, 'path')
         """,
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4())},
     )
@@ -269,9 +270,9 @@ def test_blank_or_null_news_id_does_not_count_as_news(league_conn) -> None:
         "ck_rationales_news_or_system",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, :cycle_id, 'because', 0.5, ARRAY[''], '["n1"]'::jsonb, true, false)
+            (:id, :cycle_id, 'because', 0.5, ARRAY[''], '["n1"]'::jsonb, true, false, 'path')
         """,
         ids,
     )
@@ -280,9 +281,9 @@ def test_blank_or_null_news_id_does_not_count_as_news(league_conn) -> None:
         "ck_rationales_news_or_system",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, :cycle_id, 'because', 0.5, ARRAY[NULL]::text[], '["n1"]'::jsonb, true, false)
+            (:id, :cycle_id, 'because', 0.5, ARRAY[NULL]::text[], '["n1"]'::jsonb, true, false, 'path')
         """,
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4())},
     )
@@ -337,9 +338,9 @@ def test_agent_order_requires_an_existing_rationale(league_conn) -> None:
         text(
             """
             INSERT INTO league.rationales
-                (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+                (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
             VALUES
-                (:id, :cycle_id, 'because', 0.5, ARRAY['n1'], '["n1"]'::jsonb, false, false)
+                (:id, :cycle_id, 'because', 0.5, ARRAY['n1'], '["n1"]'::jsonb, false, false, 'path')
             """
         ),
         {"id": rationale_id, "cycle_id": str(uuid.uuid4())},

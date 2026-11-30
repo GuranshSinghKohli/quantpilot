@@ -249,6 +249,12 @@ def validate_path(
     parsed = tuple(_hop(hop) for hop in hops)
     if not grounding:
         return PathResult(True, "", parsed)
+    # The traded ticker is the news itself: an empty path is a direct mention.
+    # shadow_link treats that same case as linked and does not query.
+    if not parsed:
+        if traded in news_tickers:
+            return PathResult(True, "", ())
+        return PathResult(False, "graph path is empty", ())
     reason = _shape(parsed, traded=traded, news=news_tickers)
     if reason:
         return PathResult(False, reason, ())

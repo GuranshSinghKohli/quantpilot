@@ -467,6 +467,7 @@ def test_valid_grounded_order_stores_the_relationship_and_the_cutoff() -> None:
         order = session.scalar(select(Order).where(Order.cycle_id == cycle.id))
         rationale = session.get(Rationale, order.rationale_id)
         assert rationale.grounding is True
+        assert rationale.grounding_kind == "path"
         assert rationale.graph_path[0]["relationship_id"] == "edge-1"
         assert rationale.system is False
         assert order.kafka_published is True
@@ -631,6 +632,7 @@ def test_twins_share_the_seed_and_differ_only_by_grounding() -> None:
         ungrounded_order = session.scalar(select(Order).where(Order.cycle_id == second.id))
         ungrounded_rationale = session.get(Rationale, ungrounded_order.rationale_id)
         assert ungrounded_rationale.grounding is False
+        assert ungrounded_rationale.grounding_kind is None
         assert ungrounded_rationale.graph_path == []
 
 
@@ -754,15 +756,19 @@ def test_value_tilt_rejects_a_return_above_25pct_and_keeps_exactly_25pct() -> No
         script = Script([_result([bad]), _result([bad])])
         rejected, _sent = _run(session, over, script)
         assert len(script.calls) == 2
-        assert rejected.status == "failed"
-        assert rejected.error == "validation_failed"
+        assert rejected.status == "completed"
+        assert rejected.error is None
         assert rejected.attempts == 2
+        assert rejected.is_hold is False
+        assert rejected.style_dropped is True
         assert rejected.first_attempt_rejects == [
             {"ticker": "QQC", "reason": "value_tilt_20d_above_25pct"}
         ]
-        assert rejected.rejection_reasons == [
-            {"ticker": "QQC", "reason": "value_tilt_20d_above_25pct"}
+        assert rejected.rejection_reasons == []
+        assert rejected.drop_reasons == [
+            {"ticker": "QQC", "action": "buy", "reason": "value_tilt_20d_above_25pct"}
         ]
+        assert "your value-tilt rule needs <= 25%" in script.calls[1]["user"]
         assert session.scalar(select(Order).where(Order.cycle_id == rejected.id)) is None
 
 
@@ -1353,9 +1359,13 @@ def test_split_after_game_time_is_ignored() -> None:
         script = Script([_result([bad]), _result([bad])])
         cycle, _sent = _run(session, built, script)
         assert len(script.calls) == 2
-        assert cycle.status == "failed"
-        assert cycle.error == "validation_failed"
-        assert cycle.rejection_reasons[0]["reason"] == "momentum_20d_negative"
+        assert cycle.status == "completed"
+        assert cycle.error is None
+        assert cycle.is_hold is False
+        assert cycle.style_dropped is True
+        assert cycle.first_attempt_rejects[0]["reason"] == "momentum_20d_negative"
+        assert cycle.drop_reasons[0]["reason"] == "momentum_20d_negative"
+        assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
 
 
 def test_ambiguous_split_status_is_return_unavailable() -> None:
@@ -1585,6 +1595,193 @@ def test_live_smoke_one_agent_one_event_under_five_cents() -> None:
         assert cycle.cost_status in {"reported", "priced"}
         assert cycle.cost_usd is not None
         assert cycle.cost_usd <= Decimal("0.05")
+
+
+def test_grounded_buy_of_the_news_ticker_accepts_an_empty_path() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=True, style="news_driven", name="direct-news")
+        _bars(session, "QQB")
+        bag["tickers"].append("QQB")
+        session.commit()
+        script = Script([_result([_proposal("QQB", news=(built["news_id"],))])])
+        cycle, _sent = _run(
+            session,
+            built,
+            script,
+            validate=validate_path,
+            shadow=shadow_link,
+            cypher=None,
+        )
+        assert cycle.status == "completed"
+        assert cycle.shadow_results[0]["status"] == "linked"
+        order = session.scalar(select(Order).where(Order.cycle_id == cycle.id))
+        rationale = session.get(Rationale, order.rationale_id)
+        assert rationale.graph_path == []
+        assert rationale.grounding_kind == "direct"
+        assert "graph_path is []" in script.calls[0]["system"]
+
+
+def test_grounded_empty_path_for_an_unrelated_ticker_fails() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=True, style="news_driven", name="direct-miss")
+        bad = _proposal("QQC", news=(built["news_id"],))
+        script = Script([_result([bad]), _result([bad])])
+        cycle, _sent = _run(
+            session,
+            built,
+            script,
+            validate=validate_path,
+            shadow=shadow_link,
+            cypher=None,
+        )
+        assert cycle.status == "failed"
+        assert cycle.error == "validation_failed"
+        assert cycle.style_dropped is False
+        assert cycle.first_attempt_rejects == [{"ticker": "QQC", "reason": "path_empty"}]
+        assert cycle.shadow_results[0]["status"] == "unlinked"
+        assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
+
+
+def test_attempt_two_style_violation_is_dropped_and_attempt_one_is_kept() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="momentum", name="style-drop")
+        _span(session, "QQA", oldest=Decimal("100"), newest=Decimal("91.9"))
+        bag["tickers"].append("QQA")
+        session.commit()
+        bad = _proposal("QQA", news=(built["news_id"],))
+        script = Script([_result([bad]), _result([bad])])
+        cycle, _sent = _run(session, built, script)
+        assert len(script.calls) == 2
+        assert cycle.status == "completed"
+        assert cycle.error is None
+        assert cycle.attempts == 2
+        assert cycle.is_hold is False
+        assert cycle.style_dropped is True
+        assert cycle.first_attempt_rejects == [{"ticker": "QQA", "reason": "momentum_20d_negative"}]
+        assert "message" not in cycle.first_attempt_rejects[0]
+        assert cycle.drop_reasons == [
+            {"ticker": "QQA", "action": "buy", "reason": "momentum_20d_negative"}
+        ]
+        assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
+        retry = script.calls[1]["user"]
+        assert (
+            "QQA 20d return -8.1%: your momentum rule needs >= 0; "
+            "pick another listed ticker or hold"
+        ) in retry
+        assert "Momentum: buy only when the 20-session return is >= 0." in script.calls[0]["user"]
+        assert '"ret_20d": "-8.1%"' in script.calls[0]["user"]
+
+
+def test_a_valid_proposal_survives_when_another_is_style_dropped() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="momentum", name="style-keep")
+        _span(session, "QQA", oldest=Decimal("100"), newest=Decimal("91.9"))
+        _span(session, "QQC", oldest=Decimal("100"), newest=Decimal("110"))
+        _bars(session, "QQC")
+        bag["tickers"].extend(["QQA", "QQC"])
+        session.commit()
+        bad = _proposal("QQA", news=(built["news_id"],))
+        good = _proposal("QQC", news=(built["news_id"],))
+        script = Script([_result([bad]), _result([bad, good])])
+        cycle, _sent = _run(session, built, script)
+        assert cycle.status == "completed"
+        assert cycle.style_dropped is False
+        assert cycle.drop_reasons[0]["ticker"] == "QQA"
+        order = session.scalar(select(Order).where(Order.cycle_id == cycle.id))
+        assert order.ticker == "QQC"
+
+
+def test_stale_news_on_attempt_two_is_a_style_drop() -> None:
+    from app.league.cycle import VisibleNews
+
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="stale-drop")
+        stale = VisibleNews(
+            built["news_id"],
+            WHEN - timedelta(hours=30),
+            "QQB",
+            ("QQA",),
+            "old",
+        )
+        bad = _proposal(news=(built["news_id"],))
+        script = Script([_result([bad]), _result([bad])])
+        cycle, _sent = _run(session, built, script, news=(stale,))
+        assert cycle.status == "completed"
+        assert cycle.style_dropped is True
+        assert cycle.is_hold is False
+        assert cycle.first_attempt_rejects[0]["reason"] == "news_older_than_24h"
+        assert "cite news under 24 hours or hold" in script.calls[1]["user"]
+        assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
+
+
+def test_both_twins_see_the_same_returns_and_unavailable_is_literal() -> None:
+    def _cypher(query, params):
+        del query, params
+        return []
+
+    def _ends(*args, **kwargs):
+        del args, kwargs
+        return [(Hop("QQB", "COMPETES_WITH", "QQC", "edge-1"),)]
+
+    with _session() as (session, _factory, bag):
+        grounded = _desk(session, bag, grounding=True, style="news_driven", name="ret-grounded")
+        _span(session, "QQC", oldest=Decimal("100"), newest=Decimal("91.9"))
+        bag["tickers"].append("QQC")
+        session.commit()
+        left = Script([_result([])])
+        _run(session, grounded, left, cypher=_cypher, candidates=_ends)
+        ungrounded_agent = Agent(
+            player_id=grounded["agent"].player_id,
+            league_id=grounded["agent"].league_id,
+            name="ret-ungrounded",
+            risk_level="balanced",
+            style="news_driven",
+            llm_model="openai/gpt-4o-mini",
+            grounding_enabled=False,
+            interests=["ai_chips"],
+            mode="autopilot",
+            config_version=1,
+        )
+        session.add(ungrounded_agent)
+        session.flush()
+        ungrounded_book = Portfolio(
+            agent_id=ungrounded_agent.id,
+            season_id=grounded["portfolio"].season_id,
+            kind="actual",
+            cash=Decimal("1000.0000"),
+        )
+        session.add(ungrounded_book)
+        session.flush()
+        bag["agents"].append(ungrounded_agent.id)
+        bag["portfolios"].append(ungrounded_book.id)
+        session.commit()
+        right = Script([_result([])])
+        sent, publish = _publish_ok()
+        run_event_cycle(
+            session,
+            agent=ungrounded_agent,
+            portfolio_id=ungrounded_book.id,
+            event=grounded["event"],
+            game_time=WHEN,
+            mode="backtest",
+            universe=grounded["universe"],
+            client=right,
+            interest={"QQA", "QQB", "QQC"},
+            validate=_validate,
+            shadow=_shadow_linked,
+            candidates=_ends,
+            cypher=_cypher,
+            publish=publish,
+        )
+        left_returns = left.calls[0]["user"].split("returns:\n", 1)[1].split("\nThe fenced", 1)[0]
+        right_returns = right.calls[0]["user"].split("returns:\n", 1)[1].split("\nThe fenced", 1)[0]
+        assert left_returns == right_returns
+        assert '"ticker": "QQC"' in left_returns
+        assert '"ret_20d": "-8.1%"' in left_returns
+        assert '"ticker": "QQA"' in left_returns
+        assert '"ret_3d": "unavailable"' in left_returns
+        assert "COMPETES_WITH" in left.calls[0]["user"]
+        assert "COMPETES_WITH" not in right.calls[0]["user"]
 
 
 @pytest.mark.skipif(

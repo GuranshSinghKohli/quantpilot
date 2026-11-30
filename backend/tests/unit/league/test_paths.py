@@ -55,6 +55,93 @@ def test_the_shared_date_filter_is_in_every_query():
     assert set(TRADE_TYPES) == EITHER_DIRECTION | DIRECTED
 
 
+def test_a_direct_mention_needs_no_path_and_shadow_agrees():
+    recorded, cypher = _calls()
+    direct = validate_path(
+        [],
+        traded="BE",
+        news_tickers={"BE"},
+        entities={},
+        when=WHEN,
+        live=True,
+        grounding=True,
+        cypher=cypher,
+    )
+    linked = shadow_link(
+        "BE",
+        {"BE"},
+        entities={},
+        when=WHEN,
+        live=True,
+        grounding=True,
+        cypher=cypher,
+    )
+    affected = validate_path(
+        [],
+        traded="QQA",
+        news_tickers={"BE", "QQA"},
+        entities={},
+        when=WHEN,
+        live=True,
+        grounding=True,
+        cypher=cypher,
+    )
+    affected_shadow = shadow_link(
+        "QQA",
+        {"BE", "QQA"},
+        entities={},
+        when=WHEN,
+        live=True,
+        grounding=True,
+        cypher=cypher,
+    )
+    unrelated = validate_path(
+        [],
+        traded="QQC",
+        news_tickers={"BE"},
+        entities={},
+        when=WHEN,
+        live=True,
+        grounding=True,
+        cypher=cypher,
+    )
+    unrelated_shadow = shadow_link(
+        "QQC",
+        {"BE"},
+        entities={},
+        when=WHEN,
+        live=True,
+        grounding=True,
+        cypher=cypher,
+    )
+    assert direct.ok is True and direct.hops == ()
+    assert linked.linked is True and linked.blocks is False
+    assert affected.ok is True and affected_shadow.linked is True
+    assert unrelated.ok is False
+    assert unrelated.reason == "graph path is empty"
+    assert unrelated_shadow.linked is False
+    assert recorded == []
+
+
+def test_league_driver_disables_unrecognized_notifications(monkeypatch) -> None:
+    from app.league.neo4j_guard import league_driver
+
+    captured: dict = {}
+
+    def fake_driver(uri, **kwargs):
+        captured["uri"] = uri
+        captured.update(kwargs)
+        return object()
+
+    import neo4j
+
+    monkeypatch.setattr(neo4j.GraphDatabase, "driver", fake_driver)
+    league_driver("bolt://127.0.0.1:7687", ("neo4j", "secret"))
+    assert captured["uri"] == "bolt://127.0.0.1:7687"
+    assert captured["notifications_disabled_categories"] == ["UNRECOGNIZED"]
+    assert captured["auth"] == ("neo4j", "secret")
+
+
 def test_four_hops_a_self_hop_and_a_repeat_never_query():
     recorded, cypher = _calls()
     long = [

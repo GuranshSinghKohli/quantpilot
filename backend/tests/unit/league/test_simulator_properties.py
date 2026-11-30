@@ -382,6 +382,7 @@ def _agent_rationale(session: Session, agent_id: uuid.UUID, when: datetime, summ
         graph_path=["desk"],
         validated=True,
         system=False,
+        grounding_kind="path",
     )
     session.add(rationale)
     session.flush()

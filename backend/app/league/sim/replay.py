@@ -437,6 +437,7 @@ def _agent_cycle(
                 graph_path=["desk"],
                 validated=True,
                 system=False,
+                grounding_kind="path",
             )
             session.add(rationale)
             session.flush()

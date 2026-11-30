@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.league.config import LeagueSettings
 from app.league.local_url import LeagueDatabaseRefused, assert_localhost_database_url
+from app.league.cycle import STYLE_DROPS
 from app.league.models import (
     Agent,
     AgentCycle,
@@ -27,6 +28,7 @@ from app.league.models import (
     Order,
     Player,
     Portfolio,
+    Rationale,
     Season,
 )
 from app.league.replay_t1 import ReplayReport
@@ -151,6 +153,11 @@ class AgentLine:
     tokens_out: int = 0
     shadow: dict[str, int] = field(default_factory=lambda: {key: 0 for key in _SHADOW})
     equity: Decimal | None = None
+    attempt1: dict[str, int] = field(default_factory=dict)
+    final_rejects: dict[str, int] = field(default_factory=dict)
+    style_dropped: int = 0
+    latencies: list[int] = field(default_factory=list)
+    cycle_ids: list = field(default_factory=list)
 
 
 def render_day_report(
@@ -192,8 +199,11 @@ def render_day_report(
         for (status,) in order_rows:
             if status in orders:
                 orders[status] += 1
-    for agent, portfolio in books:
-        line = _agent_line(session, agent, portfolio.id, session_date, closed)
+    agent_lines = [
+        _agent_line(session, agent, portfolio.id, session_date, closed)
+        for agent, portfolio in books
+    ]
+    for line in agent_lines:
         lines.append(
             f"  {line.name} grounding={str(line.grounding).lower()} "
             f"status={_status_text(line.statuses)} holds={line.holds} retries={line.retries} "
@@ -204,16 +214,25 @@ def render_day_report(
         + " ".join(f"{name}={count}" for name, count in orders.items())
     )
     lines.append("shadow_first_attempt")
-    for agent, portfolio in books:
-        line = _agent_line(session, agent, portfolio.id, session_date, closed)
+    for line in agent_lines:
         shadow = " ".join(f"{name}={line.shadow[name]}" for name in _SHADOW)
         lines.append(
             f"  {line.style}/{line.risk_level}/{line.model} "
             f"{'grounded' if line.grounding else 'ungrounded'} {line.name} {shadow}"
         )
+    lines.append("rejects_attempt_1")
+    for line in agent_lines:
+        lines.append(f"  {_twin_label(line)} {_reason_text(line.attempt1)}")
+    lines.append("rejects_final")
+    for line in agent_lines:
+        lines.append(f"  {_twin_label(line)} {_reason_text(line.final_rejects)}")
+    lines.append(f"style_dropped {sum(line.style_dropped for line in agent_lines)}")
+    lines.append(f"grounding_kind {_grounding_text(_grounding_counts(session, agent_lines))}")
+    lines.append("latency_p50_ms")
+    for model, latency in _latency_p50(agent_lines):
+        lines.append(f"  {model} {latency}")
     lines.append("equity")
-    for agent, portfolio in books:
-        line = _agent_line(session, agent, portfolio.id, session_date, closed)
+    for line in agent_lines:
         equity = "missing" if line.equity is None else f"{line.equity:.4f}"
         lines.append(f"  {line.name} {equity}")
     return "\n".join(lines) + "\n"
@@ -248,6 +267,14 @@ def _agent_line(session, agent: Agent, portfolio_id, session_date: date, closed:
             line.retries += 1
         line.tokens_in += int(cycle.tokens_in or 0)
         line.tokens_out += int(cycle.tokens_out or 0)
+        line.cycle_ids.append(cycle.id)
+        if cycle.style_dropped:
+            line.style_dropped += 1
+        if cycle.latency_ms is not None:
+            line.latencies.append(int(cycle.latency_ms))
+        _count_reasons(line.attempt1, cycle.first_attempt_rejects)
+        _count_reasons(line.final_rejects, cycle.rejection_reasons)
+        _count_reasons(line.final_rejects, cycle.drop_reasons, only=STYLE_DROPS)
         for shadow in cycle.shadow_results or []:
             if not isinstance(shadow, dict) or shadow.get("attempt") != 1:
                 continue
@@ -264,6 +291,62 @@ def _status_text(statuses: dict[str, int]) -> str:
     if not statuses:
         return "none"
     return ",".join(f"{name}:{count}" for name, count in sorted(statuses.items()))
+
+
+def _twin_label(line: AgentLine) -> str:
+    side = "grounded" if line.grounding else "ungrounded"
+    return f"{line.style}/{line.risk_level}/{line.model} {side} {line.name}"
+
+
+def _reason_text(counts: dict[str, int]) -> str:
+    if not counts:
+        return "none"
+    return " ".join(f"{name}={count}" for name, count in sorted(counts.items()))
+
+
+def _count_reasons(bucket: dict[str, int], rows, *, only: frozenset[str] | None = None) -> None:
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        reason = row.get("reason")
+        if not reason or (only is not None and reason not in only):
+            continue
+        bucket[str(reason)] = bucket.get(str(reason), 0) + 1
+
+
+def _grounding_counts(session: Session, lines: list[AgentLine]) -> dict[str, int]:
+    cycle_ids = [cycle_id for line in lines for cycle_id in line.cycle_ids]
+    counts = {"direct": 0, "path": 0}
+    if not cycle_ids:
+        return counts
+    rows = session.execute(
+        select(Rationale.grounding_kind).where(Rationale.cycle_id.in_(cycle_ids))
+    ).all()
+    for (kind,) in rows:
+        if kind in counts:
+            counts[kind] += 1
+    return counts
+
+
+def _grounding_text(counts: dict[str, int]) -> str:
+    return " ".join(f"{name}={counts[name]}" for name in ("direct", "path"))
+
+
+def _latency_p50(lines: list[AgentLine]) -> list[tuple[str, int]]:
+    by_model: dict[str, list[int]] = {}
+    for line in lines:
+        by_model.setdefault(line.model, []).extend(line.latencies)
+    ranked: list[tuple[str, int]] = []
+    for model in sorted(by_model):
+        values = by_model[model]
+        if not values:
+            continue
+        ordered = sorted(values)
+        index = (len(ordered) * 50 + 99) // 100 - 1
+        ranked.append((model, ordered[index]))
+    return ranked
 
 
 def _player(session: Session, slug: str, display: str, now: datetime) -> Player:

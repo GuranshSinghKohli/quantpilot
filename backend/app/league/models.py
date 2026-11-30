@@ -269,8 +269,15 @@ class Rationale(LeagueBase):
             name="ck_rationales_news_or_system",
         ),
         CheckConstraint(
-            "system OR grounding = false OR jsonb_array_length(graph_path) > 0",
+            "system OR (grounding = false AND grounding_kind IS NULL)"
+            " OR (grounding = true AND grounding_kind IS NOT NULL"
+            " AND ((grounding_kind = 'direct' AND jsonb_array_length(graph_path) = 0)"
+            " OR (grounding_kind = 'path' AND jsonb_array_length(graph_path) > 0)))",
             name="ck_rationales_graph_or_system",
+        ),
+        CheckConstraint(
+            "grounding_kind IS NULL OR grounding_kind IN ('direct', 'path')",
+            name="ck_rationales_grounding_kind",
         ),
         CheckConstraint(
             "system = true OR cycle_id IS NOT NULL",
@@ -287,6 +294,7 @@ class Rationale(LeagueBase):
     validated: Mapped[bool] = mapped_column(Boolean, nullable=False)
     system: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     grounding: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    grounding_kind: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = _ts()
 
 
@@ -388,6 +396,9 @@ class AgentCycle(LeagueBase):
     slot_key: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     run_mode: Mapped[str] = mapped_column(
         Text, nullable=False, default="live", server_default=text("'live'")
+    )
+    style_dropped: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
 
 

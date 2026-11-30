@@ -217,9 +217,9 @@ def test_rationale_confidence_news_and_cycle_are_rejected(league_conn) -> None:
         "ck_rationales_confidence",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, :cycle_id, 'because', -0.01, ARRAY['n1'], '["n1"]'::jsonb, true, false)
+            (:id, :cycle_id, 'because', -0.01, ARRAY['n1'], '["n1"]'::jsonb, true, false, 'path')
         """,
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4()), **ids},
     )
@@ -228,9 +228,9 @@ def test_rationale_confidence_news_and_cycle_are_rejected(league_conn) -> None:
         "ck_rationales_confidence",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, :cycle_id, 'because', 1.01, ARRAY['n1'], '["n1"]'::jsonb, true, false)
+            (:id, :cycle_id, 'because', 1.01, ARRAY['n1'], '["n1"]'::jsonb, true, false, 'path')
         """,
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4()), **ids},
     )
@@ -239,9 +239,9 @@ def test_rationale_confidence_news_and_cycle_are_rejected(league_conn) -> None:
         "ck_rationales_news_or_system",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, :cycle_id, 'because', 0.50, '{}'::text[], '["n1"]'::jsonb, true, false)
+            (:id, :cycle_id, 'because', 0.50, '{}'::text[], '["n1"]'::jsonb, true, false, 'path')
         """,
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4()), **ids},
     )
@@ -250,9 +250,9 @@ def test_rationale_confidence_news_and_cycle_are_rejected(league_conn) -> None:
         "ck_rationales_cycle_or_system",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, NULL, 'because', 0.50, ARRAY['n1'], '["n1"]'::jsonb, true, false)
+            (:id, NULL, 'because', 0.50, ARRAY['n1'], '["n1"]'::jsonb, true, false, 'path')
         """,
         {"id": str(uuid.uuid4()), **ids},
     )
@@ -304,9 +304,9 @@ def test_allowed_edges_and_column_defaults(league_conn) -> None:
         text(
             """
             INSERT INTO league.rationales
-                (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+                (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
             VALUES
-                (:id, :cycle_id, 'because', 1, ARRAY['n1'], '["n1"]'::jsonb, true, false)
+                (:id, :cycle_id, 'because', 1, ARRAY['n1'], '["n1"]'::jsonb, true, false, 'path')
             """
         ),
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4())},

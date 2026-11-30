@@ -514,3 +514,74 @@ def test_0005_run_mode_defaults_to_live_and_downgrades() -> None:
         assert "applied_splits" not in tables
         assert "daily_closes" in tables
         assert "run_mode" not in columns
+
+
+def test_0006_direct_grounding_downgrades_and_a_path_kind_cannot_be_empty() -> None:
+    import uuid
+
+    url = _url()
+    engine = _engine(url)
+    cfg = _config(url)
+    with _restored_schema(engine, cfg):
+        command.upgrade(cfg, "head")
+        direct_id = str(uuid.uuid4())
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.rationales
+                        (id, cycle_id, summary, confidence, news_ids, graph_path,
+                         validated, system, grounding, grounding_kind)
+                    VALUES
+                        (:id, :cycle_id, 'because', 0.5, ARRAY['n1'], '[]'::jsonb,
+                         true, false, true, 'direct')
+                    """
+                ),
+                {"id": direct_id, "cycle_id": str(uuid.uuid4())},
+            )
+        with engine.connect() as conn:
+            trans = conn.begin()
+            with pytest.raises(IntegrityError):
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO league.rationales
+                            (id, cycle_id, summary, confidence, news_ids, graph_path,
+                             validated, system, grounding, grounding_kind)
+                        VALUES
+                            (:id, :cycle_id, 'because', 0.5, ARRAY['n1'], '[]'::jsonb,
+                             true, false, true, 'path')
+                        """
+                    ),
+                    {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4())},
+                )
+            trans.rollback()
+        command.downgrade(cfg, "0005")
+        with engine.connect() as conn:
+            rationale_columns = set(
+                conn.execute(
+                    text(
+                        """
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_schema = 'league' AND table_name = 'rationales'
+                        """
+                    )
+                ).scalars()
+            )
+            cycle_columns = set(
+                conn.execute(
+                    text(
+                        """
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_schema = 'league' AND table_name = 'agent_cycles'
+                        """
+                    )
+                ).scalars()
+            )
+            left = conn.execute(
+                text("SELECT count(*) FROM league.rationales WHERE id = :id"),
+                {"id": direct_id},
+            ).scalar()
+        assert "grounding_kind" not in rationale_columns
+        assert "style_dropped" not in cycle_columns
+        assert left == 0

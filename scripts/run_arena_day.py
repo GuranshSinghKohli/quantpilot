@@ -238,11 +238,11 @@ def _news_client(settings):
 
 
 def _dev_cypher(settings, uri: str):
-    from neo4j import GraphDatabase
+    from app.league.neo4j_guard import league_driver
 
-    driver = GraphDatabase.driver(
+    driver = league_driver(
         uri,
-        auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD.get_secret_value()),
+        (settings.NEO4J_USER, settings.NEO4J_PASSWORD.get_secret_value()),
     )
 
     def run(query, params):
