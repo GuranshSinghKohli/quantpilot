@@ -10,7 +10,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.league.locks import MemoryLock
+import threading
+import time
+
+from app.league.config import LeagueSettings
+from app.league.locks import MemoryLock, agent_lock_name, agent_lock_ttl
 from app.league.schedule import (
     dead_letter,
     dispatch_impact,
@@ -149,3 +153,131 @@ def test_memory_lock_expires_and_release_compares_the_token() -> None:
     assert lock.acquire("fills", "a", timedelta(seconds=10), now) is True
     later = now + timedelta(seconds=11)
     assert lock.acquire("fills", "c", timedelta(seconds=10), later) is True
+
+
+def test_agent_lock_outlasts_two_attempts_and_sixty_seconds() -> None:
+    desk = LeagueSettings(LEAGUE_OLLAMA_TIMEOUT_SECONDS=240)
+    local = agent_lock_ttl(desk, "ollama/qwen2.5:7b")
+    cloud = agent_lock_ttl(desk, "openai/gpt-4o-mini")
+    assert local > timedelta(seconds=240 * 2 + 60)
+    assert local == timedelta(seconds=240 * 2 + 61)
+    assert cloud > timedelta(seconds=30 * 2 + 60)
+    assert cloud == timedelta(seconds=121)
+    now = datetime(2026, 11, 20, 15, 0, tzinfo=_NY)
+    lock = MemoryLock()
+    name = agent_lock_name("agent-1")
+    assert lock.acquire(name, "token", local, now) is True
+    assert lock.held[name][1] - now == local
+    assert lock.acquire(name, "other", local, now + timedelta(seconds=540)) is False
+    assert lock.acquire(name, "other", local, now + local) is True
+
+
+def test_worker_holds_the_derived_agent_lock_for_an_ollama_model() -> None:
+    from app.league.schedule import cycle_message, publish_cycles
+    from app.league.worker import handle_cycle
+    from tests.unit.league.test_cycle import (
+        WHEN,
+        Script,
+        _candidates,
+        _desk,
+        _result,
+        _session,
+        _shadow_linked,
+        _validate,
+    )
+
+    class Recording(MemoryLock):
+        def __init__(self) -> None:
+            super().__init__()
+            self.ttls: list[tuple[str, timedelta]] = []
+
+        def acquire(self, name: str, token: str, ttl: timedelta, now: datetime) -> bool:
+            self.ttls.append((name, ttl))
+            return super().acquire(name, token, ttl, now)
+
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven")
+        built["agent"].llm_model = "ollama/qwen2.5:7b"
+        session.commit()
+        message = cycle_message(
+            agent_id=str(built["agent"].id),
+            portfolio_id=str(built["portfolio"].id),
+            kind="event",
+            game_time=WHEN,
+            event_id=str(built["event"].id),
+        )
+        sent: list = []
+        publish_cycles([message], sent.append)
+        lock = Recording()
+        desk = LeagueSettings(LEAGUE_OLLAMA_TIMEOUT_SECONDS=240)
+        handle_cycle(
+            session,
+            sent[0].value,
+            commit=lambda: None,
+            mode="live",
+            universe=built["universe"],
+            client=Script([_result([])]),
+            interest={"QQA", "QQB", "QQC"},
+            validate=_validate,
+            shadow=_shadow_linked,
+            candidates=_candidates,
+            agent=built["agent"],
+            lock=lock,
+            locked_at=WHEN,
+            settings=desk,
+        )
+        assert lock.ttls == [
+            (agent_lock_name(built["agent"].id), agent_lock_ttl(desk, "ollama/qwen2.5:7b"))
+        ]
+        assert lock.held == {}
+
+
+def test_warmup_calls_each_ollama_model_once_and_skips_cloud() -> None:
+    from app.league.worker import warm_ollama_models
+
+    seen: list[str] = []
+
+    class Fake:
+        def __init__(self, model: str) -> None:
+            self.model = model
+
+        def generate_structured(self, **kwargs):
+            seen.append(self.model)
+            assert kwargs["context"]["tokens_used"] == 0
+            assert kwargs["prompt_name"] == "ollama_warmup"
+            assert kwargs["user"] == '{"ok": true}'
+            return SimpleNamespace(data=kwargs["schema"](ok=True))
+
+    warmed = warm_ollama_models(
+        [
+            "ollama/qwen2.5:7b",
+            "openai/gpt-4o-mini",
+            "ollama/qwen2.5:7b",
+            "ollama/qwen2.5:3b",
+        ],
+        lambda model: Fake(model),
+    )
+    assert warmed == ("ollama/qwen2.5:7b", "ollama/qwen2.5:3b")
+    assert seen == ["ollama/qwen2.5:7b", "ollama/qwen2.5:3b"]
+
+
+def test_ollama_jobs_stay_sequential_and_cloud_jobs_overlap() -> None:
+    from app.league.worker import run_with_provider_cap
+
+    def measure(models: list[str]) -> int:
+        state = {"in": 0, "max": 0}
+        gate = threading.Lock()
+
+        def job() -> None:
+            with gate:
+                state["in"] += 1
+                state["max"] = max(state["max"], state["in"])
+            time.sleep(0.05)
+            with gate:
+                state["in"] -= 1
+
+        run_with_provider_cap([(model, job) for model in models])
+        return state["max"]
+
+    assert measure(["ollama/qwen2.5:7b", "ollama/qwen2.5:3b"]) == 1
+    assert measure(["openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct"]) == 2

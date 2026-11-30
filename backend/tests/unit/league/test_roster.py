@@ -78,6 +78,8 @@ def test_free_roster_uses_the_same_twins_on_the_two_local_models(monkeypatch) ->
     _assert_twins(rows, {"ollama/qwen2.5:7b", "ollama/llama3.1:8b"})
     paid = {row.llm_model for row in load_roster("config/arena_roster.csv")}
     assert paid.isdisjoint({row.llm_model for row in rows})
+    assert "ollama/qwen2.5:3b" not in {row.llm_model for row in rows}
+    assert load_price_catalog().get("ollama/qwen2.5:3b") is not None
     monkeypatch.setenv("LEAGUE_ROSTER", "free")
     assert {row.llm_model for row in load_roster()} == {"ollama/qwen2.5:7b", "ollama/llama3.1:8b"}
     monkeypatch.setenv("LEAGUE_ROSTER", "nope")

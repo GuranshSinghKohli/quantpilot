@@ -33,6 +33,7 @@ _SECTION_15 = (
     "LEAGUE_CYCLES_ENABLED",
     "LEAGUE_ROSTER",
     "OLLAMA_BASE_URL",
+    "LEAGUE_OLLAMA_TIMEOUT_SECONDS",
 )
 
 # Section 9 table, written out here so a silent edit of RISK_LIMITS fails this test.
@@ -99,6 +100,7 @@ def test_section_15_defaults(clean_env: None) -> None:
     assert settings.LEAGUE_CYCLES_ENABLED is True
     assert settings.LEAGUE_ROSTER == ""
     assert settings.OLLAMA_BASE_URL == "http://127.0.0.1:11434"
+    assert settings.LEAGUE_OLLAMA_TIMEOUT_SECONDS == 240
 
 
 def test_environment_overrides_a_default(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:

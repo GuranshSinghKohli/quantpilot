@@ -1598,6 +1598,28 @@ def test_local_ollama_smoke_one_agent_one_event() -> None:
         session.commit()
         client = LeagueLLMClient("ollama/qwen2.5:7b", keys={}, budget=60_000)
         cycle, _sent = _run(session, built, client, mode="live", publish=None)
+        orders = session.scalars(select(Order).where(Order.portfolio_id == built["portfolio"].id)).all()
+        print(f"status={cycle.status}")
+        print(f"attempts={cycle.attempts}")
+        print(f"cost_status={cycle.cost_status}")
+        print(f"error={cycle.error}")
+        print(f"proposals_made={cycle.proposals_made}")
+        print(f"rejection_reasons={cycle.rejection_reasons}")
+        print(f"drop_reasons={cycle.drop_reasons}")
+        print(
+            "proposals="
+            + str(
+                [
+                    {
+                        "ticker": order.ticker,
+                        "side": order.side,
+                        "status": order.status,
+                        "notional_usd": str(order.notional_usd),
+                    }
+                    for order in orders
+                ]
+            )
+        )
         assert cycle.attempts >= 1
         assert cycle.cost_status == "priced"
         assert cycle.cost_usd == Decimal("0")

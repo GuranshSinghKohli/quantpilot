@@ -80,6 +80,7 @@ class LeagueSettings(BaseSettings):
     LEAGUE_CYCLES_ENABLED: bool = True
     LEAGUE_ROSTER: str = ""
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
+    LEAGUE_OLLAMA_TIMEOUT_SECONDS: float = 240
 
 
 def risk_limits() -> Dict[str, Dict[str, RiskValue]]:

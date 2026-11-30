@@ -487,6 +487,13 @@ def test_checked_in_catalog_pins_cutoffs_and_output_caps() -> None:
     assert qwen.training_cutoff is None
     assert qwen.cutoff_source == "not_documented"
     assert qwen.provider_order == ("ollama",)
+    small = catalog.get("ollama/qwen2.5:3b")
+    assert small is not None
+    assert small.input_usd_per_mtok == Decimal("0")
+    assert small.output_usd_per_mtok == Decimal("0")
+    assert small.training_cutoff is None
+    assert small.cutoff_source == "not_documented"
+    assert small.provider_order == ("ollama",)
     local_llama = catalog.get("ollama/llama3.1:8b")
     assert local_llama is not None
     assert local_llama.input_usd_per_mtok == Decimal("0")
@@ -676,6 +683,42 @@ def test_ollama_url_comes_from_settings_and_a_remote_host_is_refused(monkeypatch
     with pytest.raises(LeagueLLMError, match="localhost"):
         _call(client)
     assert remote.calls == []
+
+
+def test_ollama_allows_a_slow_response_and_cloud_keeps_its_timeout(monkeypatch) -> None:
+    monkeypatch.delenv("LEAGUE_OLLAMA_TIMEOUT_SECONDS", raising=False)
+
+    def slow(outbound):
+        if outbound.timeout < 100:
+            raise TimeoutError("slow")
+        return _ok(provider="ollama")
+
+    local = LeagueLLMClient(
+        "ollama/qwen2.5:7b",
+        transport=slow,
+        budget=60_000,
+        keys={},
+        sleep=lambda _seconds: None,
+        monotonic=_clock(),
+        tracer=RecordingTracer(),
+        ollama_base_url="http://127.0.0.1:11434",
+    )
+    result = _call(local)
+    assert result.data.action == "hold"
+    assert local._timeout == 240
+
+    cloud = LeagueLLMClient(
+        "openai/gpt-4o-mini",
+        transport=slow,
+        budget=60_000,
+        keys={"openrouter": _SECRET},
+        sleep=lambda _seconds: None,
+        monotonic=_clock(),
+        tracer=RecordingTracer(),
+    )
+    with pytest.raises(LeagueLLMError, match="timeout"):
+        _call(cloud)
+    assert cloud._timeout == 30
 
 
 @pytest.mark.skipif(os.environ.get("LEAGUE_LLM_SMOKE") != "1", reason="set LEAGUE_LLM_SMOKE=1 to call OpenRouter")

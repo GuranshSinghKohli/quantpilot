@@ -163,7 +163,7 @@ class LeagueLLMClient:
         catalog: PriceCatalog | None = None,
         transport: Transport | None = None,
         budget: int | None = None,
-        timeout_seconds: float = TIMEOUT_SECONDS,
+        timeout_seconds: float | None = None,
         max_retries: int = TRANSPORT_RETRIES,
         sleep: Callable[[float], None] | None = None,
         monotonic: Callable[[], float] | None = None,
@@ -174,10 +174,18 @@ class LeagueLLMClient:
         self.model_name = require_configured_model(model)
         self._route, self._wire_model = _parse_route(self.model_name)
         self.model_version = "v1"
+        desk = LeagueSettings()
         self._catalog = catalog if catalog is not None else load_price_catalog()
         self._transport = transport if transport is not None else urllib_transport
-        self._budget = LeagueSettings().AGENT_DAILY_TOKEN_BUDGET if budget is None else budget
-        self._timeout = timeout_seconds
+        self._budget = desk.AGENT_DAILY_TOKEN_BUDGET if budget is None else budget
+        if timeout_seconds is None:
+            self._timeout = (
+                float(desk.LEAGUE_OLLAMA_TIMEOUT_SECONDS)
+                if self._route == "ollama"
+                else TIMEOUT_SECONDS
+            )
+        else:
+            self._timeout = timeout_seconds
         self._max_retries = max_retries
         self._sleep = sleep if sleep is not None else time.sleep
         self._monotonic = monotonic if monotonic is not None else time.perf_counter
@@ -347,6 +355,11 @@ class LeagueLLMClient:
         if not tracing_enabled():
             return
         _emit_configured_spans(attributes)
+
+
+def is_ollama_model(model: str) -> bool:
+    text = "" if model is None else str(model).strip()
+    return text.startswith("ollama:") or text.startswith("ollama/")
 
 
 def _parse_route(model: str) -> tuple[str, str]:
