@@ -1,8 +1,9 @@
 """Replay one XNYS session for the arena roster.
 
-A live run uses dev database quantpilot, Massive, and the roster's models.
+A live run uses dev database quantpilot, the seeded Neo4j graph on
+bolt://localhost:7687, Massive, and the roster's models. It refuses port 7688.
 ``--dry-run`` uses a hold-only model client and makes no Massive calls. It may
-use quantpilot_test. Any other database is refused.
+use quantpilot_test. Any other database is refused. Dry-run does not open Neo4j.
 
 The free roster also requires Ollama already listening, then warms each local
 model once. This script does not start ``ollama serve``.
@@ -41,7 +42,11 @@ from app.league.cycle import ProposalBatch  # noqa: E402
 from app.league.local_url import LeagueDatabaseRefused  # noqa: E402
 from app.league.market.daily_closes import completed_sessions  # noqa: E402
 from app.league.market.massive_data import MarketKeyMissing, build_massive_client  # noqa: E402
-from app.league.neo4j_guard import LeagueNeo4jRefused, assert_league_neo4j_uri  # noqa: E402
+from app.league.neo4j_guard import (  # noqa: E402
+    ArenaGraphRefused,
+    LeagueNeo4jRefused,
+    open_seeded_dev_graph,
+)
 from app.league.replay_t1 import ReplayNotReady, run_replay_t1  # noqa: E402
 from app.league.roster import FREE_ROSTER_PATH, DEFAULT_ROSTER_PATH, RosterError, load_roster  # noqa: E402
 from app.league.session_news import NewsKeyMissing, load_trade_edges  # noqa: E402
@@ -116,19 +121,25 @@ def main(argv: list[str] | None = None) -> int:
     except RosterError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    if args.roster == "free" and not args.dry_run:
-        if not _ollama_up(desk.OLLAMA_BASE_URL):
-            print(
-                f"Ollama is not up at {desk.OLLAMA_BASE_URL}. Start it with OLLAMA_KEEP_ALIVE=2h ollama serve.",
-                file=sys.stderr,
-            )
-            return 2
-        models = tuple(row.llm_model for row in rows)
-        warm_ollama_models(models, lambda model: LeagueLLMClient(model))
     universe = load_universe(_ROOT / "config" / "universe.csv")
     driver = None
-    session = SessionLocal()
+    cypher = None
+    session = None
     try:
+        if not args.dry_run:
+            driver, cypher = open_seeded_dev_graph(
+                settings.NEO4J_URI, lambda uri: _dev_cypher(settings, uri)
+            )
+        if args.roster == "free" and not args.dry_run:
+            if not _ollama_up(desk.OLLAMA_BASE_URL):
+                print(
+                    f"Ollama is not up at {desk.OLLAMA_BASE_URL}. Start it with OLLAMA_KEEP_ALIVE=2h ollama serve.",
+                    file=sys.stderr,
+                )
+                return 2
+            models = tuple(row.llm_model for row in rows)
+            warm_ollama_models(models, lambda model: LeagueLLMClient(model))
+        session = SessionLocal()
         assert_connected_database(session, expected)
         books = ensure_roster(session, rows, now=now, starting_cash=desk.STARTING_CASH)
         if args.dry_run:
@@ -142,7 +153,6 @@ def main(argv: list[str] | None = None) -> int:
             news_client = _news_client(settings)
             names = {listing.ticker for listing in universe.listings}
             edges = load_trade_edges(session, names)
-            driver, cypher = _league_cypher(settings)
             clients = {
                 str(agent.id): LeagueLLMClient(agent.llm_model) for agent, _portfolio in books
             }
@@ -189,13 +199,15 @@ def main(argv: list[str] | None = None) -> int:
         ReplayNotReady,
         LeagueDatabaseRefused,
         LeagueNeo4jRefused,
+        ArenaGraphRefused,
         MarketKeyMissing,
         NewsKeyMissing,
     ) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     finally:
-        session.close()
+        if session is not None:
+            session.close()
         if driver is not None:
             driver.close()
     return 0
@@ -225,10 +237,9 @@ def _news_client(settings):
     )
 
 
-def _league_cypher(settings):
+def _dev_cypher(settings, uri: str):
     from neo4j import GraphDatabase
 
-    uri = assert_league_neo4j_uri(settings.NEO4J_URI)
     driver = GraphDatabase.driver(
         uri,
         auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD.get_secret_value()),

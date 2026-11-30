@@ -342,6 +342,64 @@ def test_graph_instants_accept_only_the_two_formats():
     audit_instants([("2018-09-28", None), (datetime(2018, 9, 28, tzinfo=timezone.utc), None)])
 
 
+def test_live_arena_uses_7687_and_an_empty_graph_makes_no_request():
+    from app.league.neo4j_guard import (
+        ArenaGraphRefused,
+        assert_dev_neo4j_uri,
+        open_seeded_dev_graph,
+        require_seeded_graph,
+    )
+
+    assert assert_dev_neo4j_uri("bolt://localhost:7687") == "bolt://localhost:7687"
+    assert assert_dev_neo4j_uri("bolt://127.0.0.1:7687") == "bolt://127.0.0.1:7687"
+    for uri in (
+        "bolt://localhost:7688",
+        "bolt://127.0.0.1:7688",
+        "bolt://localhost:17687",
+        "bolt://neo4j:7687",
+        "",
+    ):
+        with pytest.raises(ArenaGraphRefused):
+            assert_dev_neo4j_uri(uri)
+    with pytest.raises(LeagueNeo4jRefused):
+        assert_league_neo4j_uri("bolt://localhost:7687")
+
+    def counts(companies: int, edges: int):
+        def cypher(query, params):
+            del params
+            if "Company" in query:
+                return [{"n": companies}]
+            return [{"n": edges}]
+
+        return cypher
+
+    with pytest.raises(ArenaGraphRefused, match="500"):
+        require_seeded_graph(counts(499, 10))
+    with pytest.raises(ArenaGraphRefused, match="edges are 0"):
+        require_seeded_graph(counts(521, 0))
+    assert require_seeded_graph(counts(521, 4)) == (521, 4)
+
+    requested: list[str] = []
+    closed: list[bool] = []
+
+    class _Driver:
+        def close(self) -> None:
+            closed.append(True)
+
+    def open_cypher(uri: str):
+        assert uri == "bolt://127.0.0.1:7687"
+        return _Driver(), counts(0, 0)
+
+    def fetch() -> None:
+        requested.append("massive")
+
+    with pytest.raises(ArenaGraphRefused, match="not seeded"):
+        open_seeded_dev_graph("bolt://127.0.0.1:7687", open_cypher)
+        fetch()
+    assert requested == []
+    assert closed == [True]
+
+
 def test_league_neo4j_guard_refuses_the_dev_port():
     assert assert_league_neo4j_uri("bolt://127.0.0.1:7688") == "bolt://127.0.0.1:7688"
     assert assert_league_neo4j_uri("bolt://localhost:7688") == "bolt://localhost:7688"
