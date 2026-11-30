@@ -56,6 +56,7 @@ LEAGUE_TABLES = {
     "daily_closes",
     "splits",
     "split_status",
+    "applied_splits",
 }
 
 
@@ -447,3 +448,69 @@ def test_0004_rejects_a_non_positive_split_and_downgrades() -> None:
         assert "splits" not in tables
         assert "split_status" not in tables
         assert "slot_key" not in columns
+
+
+def test_0005_run_mode_defaults_to_live_and_downgrades() -> None:
+    url = _url()
+    engine = _engine(url)
+    cfg = _config(url)
+    with _restored_schema(engine, cfg):
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            trans = conn.begin()
+            with pytest.raises(IntegrityError):
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO league.applied_splits (ticker, execution_date, applied_at)
+                        VALUES ('', '2026-11-20', TIMESTAMPTZ '2026-11-20 14:30:00+00')
+                        """
+                    )
+                )
+            trans.rollback()
+            default = conn.execute(
+                text(
+                    """
+                    SELECT column_default FROM information_schema.columns
+                    WHERE table_schema = 'league'
+                      AND table_name = 'agent_cycles'
+                      AND column_name = 'run_mode'
+                    """
+                )
+            ).scalar()
+            definition = conn.execute(
+                text(
+                    """
+                    SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                    WHERE conname = 'ck_agent_cycles_run_mode'
+                    """
+                )
+            ).scalar()
+        assert default == "'live'::text"
+        assert "live" in definition
+        assert "replay_t1" in definition
+        command.downgrade(cfg, "0004")
+        with engine.connect() as conn:
+            tables = set(
+                conn.execute(
+                    text(
+                        """
+                        SELECT table_name FROM information_schema.tables
+                        WHERE table_schema = 'league'
+                        """
+                    )
+                ).scalars()
+            )
+            columns = set(
+                conn.execute(
+                    text(
+                        """
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_schema = 'league' AND table_name = 'agent_cycles'
+                        """
+                    )
+                ).scalars()
+            )
+        assert "applied_splits" not in tables
+        assert "daily_closes" in tables
+        assert "run_mode" not in columns

@@ -1,0 +1,357 @@
+"""T+1 replay. Stocks Basic minute bars are end-of-day, so this is the arena run.
+
+After ``REPLAY_START_HOUR_ET:REPLAY_START_MINUTE_ET`` (default 00:30 America/New_York)
+the previous completed XNYS session is replayed on a ``ManualClock``:
+
+1. The grouped daily close for that session, if it is not stored yet.
+2. The rolling split refresh (today−lookback through today+lookahead).
+3. Minute bars for the tickers that day needs: open positions, open orders,
+   and the root and affected tickers of impact events published during the
+   session. The request count is on the report.
+4. The session's slots (10:00, 12:30, 15:30 ET, when that instant is inside
+   the session) and each event, at that instant's game time. The split job
+   runs at the open, before any cycle. Fills and stop-loss run after each
+   instant. The equity snapshot is written at the close.
+
+A ticker an agent proposes that has no in-session bar is fetched once, through
+the caller's client, before the fill loop reaches the order. The production
+client is ``build_massive_client``, which waits at ``MARKET_REQUESTS_PER_MINUTE``.
+A ticker that already has an in-session bar is not requested again. If the
+fetch raises, the order is left alone and the existing fill timeout expires it.
+No price is invented.
+
+Cycles are stored with ``run_mode='replay_t1'`` and called with ``mode='live'``,
+so the look-ahead rules (bars, news, and the graph date filter) stay the ones
+a live cycle uses at that game time. A second run adds no cycles, orders, or
+bars: the slot and event claims already own that.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, time
+from typing import Any, Sequence
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.league.config import LeagueSettings
+from app.league.corporate import apply_due_splits
+from app.league.cycle import run_event_cycle, run_slot_cycle
+from app.league.jobs import fill_open_orders, submit_stop_losses, write_equity_snapshot
+from app.league.locks import MemoryLock
+from app.league.market.daily_closes import completed_sessions
+from app.league.market.massive_data import fetch_minute_bars
+from app.league.market.refresh import refresh_market
+from app.league.models import ImpactEvent, Order, Position
+from app.league.repo.bars import upsert_bars
+from app.league.schedule import SLOT_TIMES, slot_key_at
+
+_NY = ZoneInfo("America/New_York")
+_OPEN = frozenset({"accepted", "queued"})
+
+
+class ReplayNotReady(RuntimeError):
+    """The wall clock is still before the replay start, or no session has closed."""
+
+
+@dataclass(frozen=True)
+class ReplayReport:
+    session_date: date
+    minute_requests: int
+    on_demand_requests: int
+    close_calls: int
+    split_calls: int
+    cycles: int
+
+
+def replay_ready(now: datetime, settings: LeagueSettings | None = None) -> bool:
+    """True once the New York clock is at or after the configured start."""
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    desk = settings if settings is not None else LeagueSettings()
+    local = now.astimezone(_NY)
+    start = time(desk.REPLAY_START_HOUR_ET, desk.REPLAY_START_MINUTE_ET)
+    return (local.hour, local.minute, local.second, local.microsecond) >= (
+        start.hour,
+        start.minute,
+        0,
+        0,
+    )
+
+
+def cycle_moments(calendar, session_date: date, events: Sequence[ImpactEvent]) -> list[tuple[datetime, str, Any]]:
+    """Slot and event instants inside the session, oldest first."""
+    moments: list[tuple[datetime, str, Any]] = []
+    for slot in SLOT_TIMES:
+        when = datetime(
+            session_date.year,
+            session_date.month,
+            session_date.day,
+            slot.hour,
+            slot.minute,
+            tzinfo=_NY,
+        )
+        key = slot_key_at(calendar, when)
+        if key is not None:
+            moments.append((when, "slot", key))
+    bounds = calendar.session_bounds(session_date)
+    if bounds is None:
+        return moments
+    opened, closed = bounds
+    for event in events:
+        if opened <= event.published_at < closed:
+            moments.append((event.published_at, "event", event))
+    moments.sort(key=lambda item: (item[0], 0 if item[1] == "event" else 1))
+    return moments
+
+
+def session_tickers(session: Session, session_date: date, calendar) -> tuple[str, ...]:
+    """Positions, open orders, and the session's impact names. Order is stable."""
+    bounds = calendar.session_bounds(session_date)
+    names: list[str] = []
+    seen: set[str] = set()
+
+    def add(ticker: str) -> None:
+        if ticker and ticker not in seen:
+            seen.add(ticker)
+            names.append(ticker)
+
+    for ticker in session.scalars(select(Position.ticker).order_by(Position.ticker.asc())).all():
+        add(ticker)
+    for ticker in session.scalars(
+        select(Order.ticker)
+        .where(Order.status.in_(tuple(_OPEN)))
+        .order_by(Order.ticker.asc())
+    ).all():
+        add(ticker)
+    if bounds is not None:
+        opened, closed = bounds
+        events = session.scalars(
+            select(ImpactEvent)
+            .where(ImpactEvent.published_at >= opened, ImpactEvent.published_at < closed)
+            .order_by(ImpactEvent.published_at.asc(), ImpactEvent.id.asc())
+        ).all()
+        for event in events:
+            add(event.root_ticker)
+            for item in event.affected or []:
+                if isinstance(item, dict) and isinstance(item.get("ticker"), str):
+                    add(item["ticker"])
+    return tuple(names)
+
+
+def run_replay_t1(
+    session: Session,
+    *,
+    now: datetime,
+    calendar,
+    market,
+    universe,
+    agents: Sequence,
+    portfolio_ids: Sequence,
+    base_url: str,
+    settings: LeagueSettings | None = None,
+    **cycle_kwargs: Any,
+) -> ReplayReport:
+    """Replay the previous completed session. ``now`` is the wall clock."""
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    desk = settings if settings is not None else cycle_kwargs.get("settings") or LeagueSettings()
+    if not replay_ready(now, desk):
+        raise ReplayNotReady("replay starts at the configured New York time")
+    finished = completed_sessions(calendar, now, 1)
+    if not finished:
+        raise ReplayNotReady("no completed session")
+    session_date = finished[0]
+    names = tuple(listing.ticker for listing in universe.listings)
+    report = refresh_market(
+        session,
+        market,
+        names,
+        now,
+        calendar,
+        base_url=base_url,
+        settings=desk,
+    )
+    # The grouped refresh covers the lookback. This session is inside it once
+    # its close is at or before ``now``, which is how it was chosen.
+    needed = session_tickers(session, session_date, calendar)
+    minute_requests = _ensure_bars(session, market, needed, session_date, calendar, base_url)
+    bounds = calendar.session_bounds(session_date)
+    if bounds is None:
+        raise ReplayNotReady(f"{session_date.isoformat()} is not a session")
+    opened, closed = bounds
+    from app.league.sim.clock import ManualClock
+
+    clock = ManualClock(opened)
+    apply_due_splits(session, clock.now(), calendar)
+    events = session.scalars(
+        select(ImpactEvent)
+        .where(ImpactEvent.published_at >= opened, ImpactEvent.published_at < closed)
+        .order_by(ImpactEvent.published_at.asc(), ImpactEvent.id.asc())
+    ).all()
+    interest = cycle_kwargs.get("interest")
+    risk_of = {portfolio_id: agent.risk_level for agent, portfolio_id in zip(agents, portfolio_ids, strict=True)}
+    cycles = 0
+    on_demand = 0
+    lock = MemoryLock()
+    for moment, kind, payload in cycle_moments(calendar, session_date, events):
+        clock.set(moment)
+        cycles += _run_moment(
+            session,
+            kind=kind,
+            payload=payload,
+            game_time=clock.now(),
+            agents=agents,
+            portfolio_ids=portfolio_ids,
+            universe=universe,
+            interest=interest,
+            cycle_kwargs=cycle_kwargs,
+            settings=desk,
+            calendar=calendar,
+        )
+        on_demand += _ensure_bars(
+            session,
+            market,
+            _open_order_tickers(session, session_date, calendar),
+            session_date,
+            calendar,
+            base_url,
+        )
+        fill_open_orders(
+            session, lock, clock.now(), clock, calendar, desk, portfolio_ids=tuple(portfolio_ids)
+        )
+        submit_stop_losses(
+            session,
+            lock,
+            clock.now(),
+            calendar,
+            "balanced",
+            risk_of=lambda portfolio, levels=risk_of: levels.get(portfolio.id, "balanced"),
+            portfolio_ids=tuple(portfolio_ids),
+        )
+    clock.set(closed)
+    on_demand += _ensure_bars(
+        session,
+        market,
+        _open_order_tickers(session, session_date, calendar),
+        session_date,
+        calendar,
+        base_url,
+    )
+    fill_open_orders(
+        session, lock, clock.now(), clock, calendar, desk, portfolio_ids=tuple(portfolio_ids)
+    )
+    write_equity_snapshot(session, lock, clock.now(), calendar, portfolio_ids=tuple(portfolio_ids))
+    return ReplayReport(
+        session_date=session_date,
+        minute_requests=minute_requests,
+        on_demand_requests=on_demand,
+        close_calls=report.close_calls,
+        split_calls=report.split_calls,
+        cycles=cycles,
+    )
+
+
+def _run_moment(
+    session,
+    *,
+    kind,
+    payload,
+    game_time,
+    agents,
+    portfolio_ids,
+    universe,
+    interest,
+    cycle_kwargs,
+    settings,
+    calendar,
+) -> int:
+    kwargs = dict(cycle_kwargs)
+    kwargs.pop("mode", None)
+    kwargs.pop("run_mode", None)
+    kwargs.pop("settings", None)
+    kwargs.setdefault("calendar", calendar)
+    desk = settings
+    ran = 0
+    for agent, portfolio_id in zip(agents, portfolio_ids, strict=True):
+        if kind == "event" and isinstance(interest, set) and interest.isdisjoint(_event_names(payload)):
+            continue
+        common = dict(
+            session=session,
+            agent=agent,
+            portfolio_id=portfolio_id,
+            game_time=game_time,
+            mode="live",
+            run_mode="replay_t1",
+            universe=universe,
+            settings=desk,
+            **kwargs,
+        )
+        if kind == "slot":
+            run_slot_cycle(**common, slot_key=payload)
+        else:
+            run_event_cycle(**common, event=payload)
+        ran += 1
+    return ran
+
+
+def _event_names(event: ImpactEvent) -> set[str]:
+    names = {event.root_ticker}
+    for item in event.affected or []:
+        if isinstance(item, dict) and isinstance(item.get("ticker"), str):
+            names.add(item["ticker"])
+    return names
+
+
+def _open_order_tickers(session: Session, session_date: date, calendar) -> tuple[str, ...]:
+    del session_date, calendar
+    rows = session.scalars(
+        select(Order.ticker).where(Order.status.in_(tuple(_OPEN))).order_by(Order.ticker.asc())
+    ).all()
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for ticker in rows:
+        if ticker not in seen:
+            seen.add(ticker)
+            ordered.append(ticker)
+    return tuple(ordered)
+
+
+def _has_session_bar(session: Session, ticker: str, session_date: date, calendar) -> bool:
+    from app.league.models import Bar
+
+    bounds = calendar.session_bounds(session_date)
+    if bounds is None:
+        return False
+    opened, closed = bounds
+    found = session.scalar(
+        select(Bar.t)
+        .where(Bar.ticker == ticker, Bar.t >= opened, Bar.t < closed)
+        .limit(1)
+    )
+    return found is not None
+
+
+def _ensure_bars(session, client, tickers: Sequence[str], session_date: date, calendar, base_url: str) -> int:
+    """Fetch minute bars that are not stored yet. A failed ticker is skipped."""
+    calls = 0
+    for ticker in tickers:
+        if _has_session_bar(session, ticker, session_date, calendar):
+            continue
+        try:
+            result = fetch_minute_bars(
+                client,
+                ticker,
+                session_date,
+                session_date,
+                calendar,
+                base_url=base_url,
+            )
+        except Exception:
+            continue
+        calls += result.calls
+        upsert_bars(session, result.bars)
+        session.commit()
+    return calls

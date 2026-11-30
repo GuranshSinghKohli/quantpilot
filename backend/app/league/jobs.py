@@ -10,14 +10,16 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Callable
+from typing import Callable, Sequence
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.league.config import LeagueSettings
+from app.league.corporate import apply_due_splits
 from app.league.cycle import publish_unpublished_orders, reap_abandoned_cycles
+from app.league.market.refresh import RefreshReport, refresh_market
 from app.league.impact import republish_unpublished_impacts
 from app.league.locks import JobLock, lock_token
 from app.league.models import EquitySnapshot, ImpactEvent, Order, Portfolio, Position, Rationale
@@ -30,6 +32,8 @@ from app.pipeline.kafka.producer import OutboundMessage
 from app.pipeline.metrics import Metrics
 
 REAPER_TTL = timedelta(seconds=50)
+REFRESH_TTL = timedelta(minutes=15)
+CORPORATE_TTL = timedelta(seconds=60)
 OUTBOX_TTL = timedelta(seconds=25)
 FILL_TTL = timedelta(seconds=10)
 STOP_TTL = timedelta(seconds=60)
@@ -73,11 +77,61 @@ def republish_impacts(session: Session, lock: JobLock, now: datetime, publish: C
     )
 
 
-def fill_open_orders(session, lock: JobLock, now: datetime, clock, calendar, settings: LeagueSettings, metrics: Metrics | None = None) -> int:
+def refresh_closes_and_splits(
+    session: Session,
+    lock: JobLock,
+    now: datetime,
+    client,
+    tickers,
+    calendar,
+    *,
+    base_url: str,
+    settings: LeagueSettings | None = None,
+) -> RefreshReport:
+    """Grouped closes for the lookback, and a split refresh through today+lookahead."""
+    token = lock_token()
+    if not lock.acquire("market-refresh", token, REFRESH_TTL, now):
+        return RefreshReport(0, 0, 0, ())
+    try:
+        return refresh_market(
+            session,
+            client,
+            tickers,
+            now,
+            calendar,
+            base_url=base_url,
+            settings=settings,
+        )
+    finally:
+        lock.release("market-refresh", token)
+
+
+def apply_corporate_actions(session: Session, lock: JobLock, now: datetime, calendar) -> int:
+    """Apply splits whose execution session is open. Stop-loss is a later job."""
+    return run_locked(
+        lock,
+        "corporate-actions",
+        CORPORATE_TTL,
+        now,
+        lambda: apply_due_splits(session, now, calendar),
+    )
+
+
+def fill_open_orders(
+    session,
+    lock: JobLock,
+    now: datetime,
+    clock,
+    calendar,
+    settings: LeagueSettings,
+    metrics: Metrics | None = None,
+    portfolio_ids: Sequence | None = None,
+) -> int:
     def body() -> int:
-        orders = session.scalars(
-            select(Order).where(Order.status.in_(("accepted", "queued"))).order_by(Order.game_time.asc())
-        ).all()
+        query = select(Order).where(Order.status.in_(("accepted", "queued"))).order_by(Order.game_time.asc())
+        if portfolio_ids is not None:
+            query = query.where(Order.portfolio_id.in_(tuple(portfolio_ids)))
+        orders = session.scalars(query).all()
         filled = 0
         for order in orders:
             started = order.game_time
@@ -113,15 +167,28 @@ def system_sell_pending(session: Session, portfolio_id, ticker: str) -> bool:
     return False
 
 
-def submit_stop_losses(session: Session, lock: JobLock, now: datetime, calendar, risk_level: str) -> int:
+def submit_stop_losses(
+    session: Session,
+    lock: JobLock,
+    now: datetime,
+    calendar,
+    risk_level: str,
+    *,
+    risk_of: Callable[[Portfolio], str] | None = None,
+    portfolio_ids: Sequence | None = None,
+) -> int:
     """Insert stop-loss sells. A ticker that already has a pending system sell is skipped."""
 
     def body() -> int:
         if not calendar.is_open(now):
             return 0
         wrote = 0
-        portfolios = session.scalars(select(Portfolio)).all()
+        query = select(Portfolio)
+        if portfolio_ids is not None:
+            query = query.where(Portfolio.id.in_(tuple(portfolio_ids)))
+        portfolios = session.scalars(query).all()
         for portfolio in portfolios:
+            level = risk_of(portfolio) if risk_of is not None else risk_level
             positions = session.scalars(
                 select(Position).where(Position.portfolio_id == portfolio.id)
             ).all()
@@ -134,7 +201,12 @@ def submit_stop_losses(session: Session, lock: JobLock, now: datetime, calendar,
                 ),
             )
             prices = latest_known_prices(session, [row.ticker for row in positions], now)
-            for order in check_stop_losses(snapshot.positions, prices, risk_level):
+            # The minute close is known one minute after the bar. A replay's
+            # second walk still holds that afternoon fill at the morning clock.
+            markable = tuple(row for row in snapshot.positions if row.ticker in prices)
+            if not markable:
+                continue
+            for order in check_stop_losses(markable, prices, level):
                 if system_sell_pending(session, portfolio.id, order.ticker):
                     continue
                 rationale = Rationale(
@@ -168,7 +240,13 @@ def submit_stop_losses(session: Session, lock: JobLock, now: datetime, calendar,
     return run_locked(lock, "stops", STOP_TTL, now, body)
 
 
-def write_equity_snapshot(session: Session, lock: JobLock, now: datetime, calendar) -> int:
+def write_equity_snapshot(
+    session: Session,
+    lock: JobLock,
+    now: datetime,
+    calendar,
+    portfolio_ids: Sequence | None = None,
+) -> int:
     """One row per portfolio at a session close, including an early close."""
 
     def body() -> int:
@@ -177,7 +255,10 @@ def write_equity_snapshot(session: Session, lock: JobLock, now: datetime, calend
         if bounds is None or now < bounds[1]:
             return 0
         wrote = 0
-        for portfolio in session.scalars(select(Portfolio)).all():
+        query = select(Portfolio)
+        if portfolio_ids is not None:
+            query = query.where(Portfolio.id.in_(tuple(portfolio_ids)))
+        for portfolio in session.scalars(query).all():
             positions = session.scalars(
                 select(Position).where(Position.portfolio_id == portfolio.id)
             ).all()

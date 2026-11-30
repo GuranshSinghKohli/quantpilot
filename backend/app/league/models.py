@@ -327,6 +327,10 @@ class AgentCycle(LeagueBase):
             "slot_key IS NULL OR (event_id IS NULL AND char_length(slot_key) > 0)",
             name="ck_agent_cycles_slot_key",
         ),
+        CheckConstraint(
+            "run_mode IN ('live', 'replay_t1')",
+            name="ck_agent_cycles_run_mode",
+        ),
         Index(
             "uq_agent_cycles_agent_event",
             "agent_id",
@@ -382,6 +386,9 @@ class AgentCycle(LeagueBase):
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     slot_key: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    run_mode: Mapped[str] = mapped_column(
+        Text, nullable=False, default="live", server_default=text("'live'")
+    )
 
 
 class ImpactEvent(LeagueBase):
@@ -515,6 +522,19 @@ class SplitStatus(LeagueBase):
 
     ticker: Mapped[str] = mapped_column(Text, primary_key=True)
     status: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class AppliedSplit(LeagueBase):
+    """A split whose positions were adjusted. A second run finds this row and stops."""
+
+    __tablename__ = "applied_splits"
+    __table_args__ = (
+        CheckConstraint("char_length(ticker) > 0", name="ck_applied_splits_ticker"),
+    )
+
+    ticker: Mapped[str] = mapped_column(Text, primary_key=True)
+    execution_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class Bar(LeagueBase):

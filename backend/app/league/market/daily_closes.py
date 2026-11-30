@@ -22,8 +22,8 @@ split would change an earlier game day. This module does not read that factor.
 A page that comes back ``adjusted: true`` is refused. A split row missing
 its ratio, or a second ratio for the same ticker and date, marks that ticker
 ``ambiguous`` and does not guess. Resume skips a session date that already
-has a row, and skips the splits request when every requested ticker already
-has a status.
+has a row. It still requests splits: a ticker that already has a status does
+not mean a later execution date is loaded.
 """
 
 from __future__ import annotations
@@ -208,17 +208,6 @@ def session_is_stored(session, session_date: date) -> bool:
         select(DailyClose.session_date).where(DailyClose.session_date == session_date).limit(1)
     )
     return found is not None
-
-
-def splits_are_loaded(session, tickers: Sequence[str]) -> bool:
-    from sqlalchemy import select
-
-    from app.league.models import SplitStatus
-
-    if not tickers:
-        return True
-    rows = session.scalars(select(SplitStatus.ticker).where(SplitStatus.ticker.in_(list(tickers)))).all()
-    return set(tickers) <= set(rows)
 
 
 def store_closes(session, rows: Sequence[CloseRow], *, feed: str = "massive") -> int:

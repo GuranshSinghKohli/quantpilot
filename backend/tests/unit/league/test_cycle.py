@@ -336,6 +336,7 @@ def _wipe(session, bag) -> None:
         session.execute(text("DELETE FROM league.daily_closes WHERE ticker = :ticker"), {"ticker": ticker})
         session.execute(text("DELETE FROM league.splits WHERE ticker = :ticker"), {"ticker": ticker})
         session.execute(text("DELETE FROM league.split_status WHERE ticker = :ticker"), {"ticker": ticker})
+        session.execute(text("DELETE FROM league.applied_splits WHERE ticker = :ticker"), {"ticker": ticker})
     if bag.get("league"):
         session.execute(text("DELETE FROM league.seasons WHERE league_id = :id"), {"id": bag["league"]})
         session.execute(text("DELETE FROM league.leagues WHERE id = :id"), {"id": bag["league"]})
@@ -967,6 +968,7 @@ def test_ungrounded_graph_down_records_unknown_and_can_still_order() -> None:
         cycle, _sent = _run(session, built, script, shadow=_shadow_down, graph_down=True)
         assert cycle.status == "completed"
         assert cycle.shadow_results[0]["status"] == "unknown"
+        assert cycle.run_mode == "live"
         assert cycle.shadow_results[0]["status"] != "unlinked"
         assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is not None
 

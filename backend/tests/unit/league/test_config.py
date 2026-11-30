@@ -34,6 +34,10 @@ _SECTION_15 = (
     "LEAGUE_ROSTER",
     "OLLAMA_BASE_URL",
     "LEAGUE_OLLAMA_TIMEOUT_SECONDS",
+    "REPLAY_START_HOUR_ET",
+    "REPLAY_START_MINUTE_ET",
+    "SPLIT_LOOKBACK_DAYS",
+    "SPLIT_LOOKAHEAD_DAYS",
 )
 
 # Section 9 table, written out here so a silent edit of RISK_LIMITS fails this test.
@@ -101,6 +105,10 @@ def test_section_15_defaults(clean_env: None) -> None:
     assert settings.LEAGUE_ROSTER == ""
     assert settings.OLLAMA_BASE_URL == "http://127.0.0.1:11434"
     assert settings.LEAGUE_OLLAMA_TIMEOUT_SECONDS == 240
+    assert settings.REPLAY_START_HOUR_ET == 0
+    assert settings.REPLAY_START_MINUTE_ET == 30
+    assert settings.SPLIT_LOOKBACK_DAYS == 7
+    assert settings.SPLIT_LOOKAHEAD_DAYS == 30
 
 
 def test_environment_overrides_a_default(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:

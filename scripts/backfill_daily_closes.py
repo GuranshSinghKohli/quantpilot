@@ -1,9 +1,9 @@
 """Load unadjusted daily closes and split events into the league schema.
 
 One grouped request per completed session, then one paged splits request
-for that window. A second run skips a session date that already has a row
-and skips splits when every universe ticker already has a split status.
-The API key is never printed. Real rows are not written by the test suite.
+for that window. A second run skips a session date that already has a row.
+It still requests splits, so a ratio that appears after the first run is
+stored. The API key is never printed. Real rows are not written by the test suite.
 
 The database must already be on league revision 0004. This script does not
 migrate. Dev stays where you left it until you upgrade it yourself.
@@ -36,7 +36,6 @@ from app.league.market.daily_closes import (  # noqa: E402
     fetch_grouped_close,
     fetch_splits,
     session_is_stored,
-    splits_are_loaded,
     store_closes,
     store_splits,
 )
@@ -123,28 +122,25 @@ def main(argv: list[str] | None = None) -> int:
             inserted += store_closes(session, rows)
             session.commit()
             print(f"{day.isoformat()} inserted={len(rows)}", flush=True)
-        if splits_are_loaded(session, tickers):
-            print("splits: skipped (every ticker already has a status)", flush=True)
-        else:
-            try:
-                fetched = fetch_splits(
-                    client,
-                    sessions[0],
-                    sessions[-1],
-                    universe,
-                    base_url=settings.MARKET_BASE_URL,
-                )
-            except (PermanentSourceError, RetryExhausted, MassiveResponseError) as exc:
-                session.rollback()
-                print(f"splits failed: {exc}", flush=True)
-                return 1
-            calls += fetched.calls
-            store_splits(session, fetched, tickers)
-            session.commit()
-            print(
-                f"splits inserted={len(fetched.rows)} ambiguous={len(fetched.ambiguous)}",
-                flush=True,
+        try:
+            fetched = fetch_splits(
+                client,
+                sessions[0],
+                sessions[-1],
+                universe,
+                base_url=settings.MARKET_BASE_URL,
             )
+        except (PermanentSourceError, RetryExhausted, MassiveResponseError) as exc:
+            session.rollback()
+            print(f"splits failed: {exc}", flush=True)
+            return 1
+        calls += fetched.calls
+        store_splits(session, fetched, tickers)
+        session.commit()
+        print(
+            f"splits inserted={len(fetched.rows)} ambiguous={len(fetched.ambiguous)}",
+            flush=True,
+        )
     finally:
         session.close()
         client.close()

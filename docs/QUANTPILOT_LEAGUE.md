@@ -474,7 +474,9 @@ A `next_url` is followed only when its host equals the host of `MARKET_BASE_URL`
 
 The game clock is real time minus `DATA_DELAY_MINUTES`. The value stays configurable. `SystemClock` (`backend/app/league/sim/clock.py`) takes that delay and a wall-time function. The default function is the only `datetime.now(timezone.utc)` call in League code. Tests pass their own function. `ManualClock` (also `FixedClock`) can be set to a later time and advanced by a non-negative `timedelta`. An earlier `set` or a negative `advance` raises `ClockWentBackwards`. A naive datetime raises. Aware datetimes are converted to UTC. America/New_York is for market-hours display later, not for this clock.
 
-`DATA_DELAY_MINUTES` defaults to 0. Week 1 replays historical bars on an injected clock, so there is no live delay to apply. Live play is week 2 or later: Massive Starter is 15 minutes delayed, and that is when `DATA_DELAY_MINUTES` becomes 15. There is no IEX feed and no `scripts/check_iex_latency.py`.
+`DATA_DELAY_MINUTES` defaults to 0. Week 1 replays historical bars on an injected clock, so there is no live delay to apply. Live play on Massive Starter is 15 minutes delayed, and that is when `DATA_DELAY_MINUTES` becomes 15. There is no IEX feed and no `scripts/check_iex_latency.py`.
+
+Stocks Basic minute aggregates are end-of-day. The custom bars page lists plan recency as "End-of-day, 15-minute delayed, or real-time", and the Stocks Basic row is "End-of-day" ([Custom Bars](https://massive.com/docs/rest/stocks/aggregates/custom-bars)). The arena default is therefore the T+1 replay in section 7.7, not a same-day poll.
 
 A bar timestamped `t` is the start of that minute. Its close is not known at `t`. The latest known price at clock time `now` is the close of the most recent bar with `t + 1 minute <= now`. `latest_known_prices` is that read. Risk, stop-loss, player checks, and equity all use it. The future price service uses the same rule: it does not publish a minute's close until that minute has completed. Fills are different and unchanged. A fill uses the bar's open, the first in-session bar with `t > T` and `t <= now`. The UI badge says "Massive prices" when the delay is 0, and "Prices delayed N min" otherwise.
 
@@ -527,15 +529,25 @@ Minute bars and `league.daily_closes` are stored unadjusted (`adjusted=false`). 
 
 Style returns adjust the older close, not the stored row. For every split whose `execution_date` is after that close, on or before the newest close in the window, and on or before the game-time session date, the older close is multiplied by `split_from / split_to`. A split after the game-time session date is ignored. A missing `split_status` or an `ambiguous` status makes the return `return_unavailable`. The ratio comes from `GET /v3/reference/splits` (`ticker`, `execution_date`, `split_from`, `split_to`). Stocks Basic includes that reference endpoint, with about two years of history. `GET /stocks/v1/splits` is also on Stocks Basic. Its `historical_adjustment_factor` is cumulative through today, so the style window does not use it.
 
-Daily closes are `GET /v2/aggs/grouped/locale/us/market/stocks/{date}?adjusted=false&include_otc=false`, one request per completed session. `results[].T` is the ticker and `results[].c` is the close. `results[].t` is ignored. The command is `scripts/backfill_daily_closes.py`. A second run skips a session date that already has a row and skips splits when every ticker already has a status.
+Daily closes are `GET /v2/aggs/grouped/locale/us/market/stocks/{date}?adjusted=false&include_otc=false`, one request per completed session. `results[].T` is the ticker and `results[].c` is the close. `results[].t` is ignored. The command is `scripts/backfill_daily_closes.py`. A second run skips a session date that already has a row. It still requests splits for the window. A ticker that already has `split_status` does not suppress that request.
 
-Position quantity after a split that executes during a live season is not applied by this fetch. Dividends are ignored in v1.
+The refresh job does the same two fetches on a rolling window: completed closes from today−`SPLIT_LOOKBACK_DAYS` through today, and splits from today−`SPLIT_LOOKBACK_DAYS` through today+`SPLIT_LOOKAHEAD_DAYS` (7 and 30). A stored close date is not requested again.
+
+A split is applied to open positions at the open of its `execution_date`, and not before that open and not after that session's close. Quantity becomes `qty × split_to / split_from`, rounded down to 6 decimal places. Average cost becomes `avg_cost × split_from / split_to`, rounded half-even to 4 decimal places. Cost basis is unchanged. The dropped fraction is credited as cash at the previous session's close restated on the new share basis (`close × split_from / split_to`), rounded down to 4 decimal places. A missing previous close is not invented, and that ticker is left unapplied. `league.applied_splits` (migration 0005) records the ticker and execution date, including when nobody held it, so a later purchase that session is not resized. A second apply changes nothing. Share-denominated open orders (`qty` set, status `accepted` or `queued`) on that ticker are cancelled with reason `split`. Notional-only orders stay open. Stop-loss runs after this job. A position whose loss is unchanged by the ratio does not stop. Dividends are ignored in v1.
+
+### 7.7 T+1 replay
+
+After `REPLAY_START_HOUR_ET:REPLAY_START_MINUTE_ET` (default 00:30 America/New_York), `run_replay_t1` replays the previous completed XNYS session on a `ManualClock`. It fetches that session's grouped close if it is missing, refreshes splits on the rolling window, then fetches minute bars only for held positions, open orders, and the root and affected tickers of impact events published during the session. The report carries those request counts. It then walks 10:00, 12:30, and 15:30 ET when that instant is inside the session, and each event's `published_at`. The split job runs at the open, before any cycle. Fills and stop-loss run after each instant. The equity snapshot is written at the close.
+
+A ticker an agent proposes that has no in-session bar is fetched once before the fill loop reaches that order. The caller passes the Massive client, and the production client is `build_massive_client`, which waits at `MARKET_REQUESTS_PER_MINUTE`. A ticker that already has an in-session bar is not requested again. If the fetch raises, the order is left alone and the existing `FILL_TIMEOUT_MINUTES` rule expires it. No price is invented.
+
+Every cycle stores `run_mode`: `live` or `replay_t1`. The replay calls the cycle with `mode='live'`, so bars, news, and the graph date filter still hide anything after game time. Slot and event claims make a second run of the same day add no cycles, orders, or bars. The split refresh may request the window again; it does not insert a ratio that is already stored.
 
 ## 8. The agent
 
 ### 8.1 Decision triggers
 
-- Scheduled: three cycles per trading day at game-clock 10:00, 12:30, 15:30 America/New_York, and only while that instant is inside the session. A 15:30 slot on a 13:00 early close is not published. The claim is `slot_key` (`2026-11-20/10:00`), unique on `(agent_id, slot_key)` where `slot_key` is not null. `event_id` stays null on those rows.
+- Scheduled: three cycles per trading day at game-clock 10:00, 12:30, 15:30 America/New_York, and only while that instant is inside the session. On Stocks Basic the default arena run is the T+1 replay (section 7.7), which plays those instants on a `ManualClock` after 00:30 ET the next day. A 15:30 slot on a 13:00 early close is not published. The claim is `slot_key` (`2026-11-20/10:00`), unique on `(agent_id, slot_key)` where `slot_key` is not null. `event_id` stays null on those rows.
 - Event-driven: when an `events.impact` message has `impact_score >= EVENT_IMPACT_THRESHOLD` (default 0.7) and the root or an affected ticker is in the agent's interest set. Max 3 event cycles per agent per ET date. The fourth is `is_hold` with error `event_cap` and no model call. The claim row still makes that skip durable.
 - Per-agent lock: Redis `lock:agent:{id}`, not extended. The TTL is one second longer than `provider timeout × 2 attempts + 60s`. Ollama uses `LEAGUE_OLLAMA_TIMEOUT_SECONDS` (default 240, so the lock is 541 seconds). Cloud providers use the 30 second client timeout, so that lock is 121 seconds. A slot cycle and an event cycle have different claim keys, so the lock expiring does not stop them overlapping. The finish transaction locks the portfolio (`SELECT ... FOR UPDATE`) and runs the risk engine again against current positions and open orders. A proposal that no longer fits is dropped with the risk reason and is not retried.
 - `LEAGUE_CYCLES_ENABLED` defaults on. Off means the scheduler publishes nothing new and the worker refuses a new claim. An in-flight row can finish or be reaped. Fills, stop-loss, snapshots, and the outbox republishers keep running.
@@ -898,6 +910,8 @@ MIN_ORDER_USD=5
 LEAGUE_CYCLES_ENABLED=1
 LEAGUE_ROSTER=   OLLAMA_BASE_URL=http://127.0.0.1:11434
 LEAGUE_OLLAMA_TIMEOUT_SECONDS=240
+REPLAY_START_HOUR_ET=0   REPLAY_START_MINUTE_ET=30
+SPLIT_LOOKBACK_DAYS=7    SPLIT_LOOKAHEAD_DAYS=30
 # Ollama's own process, not a League setting: OLLAMA_KEEP_ALIVE=2h
 ```
 

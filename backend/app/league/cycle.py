@@ -465,6 +465,7 @@ def run_event_cycle(
     persist_hook: Callable[[], None] | None = None,
     settings: LeagueSettings | None = None,
     metrics: Metrics | None = None,
+    run_mode: str = "live",
 ) -> AgentCycle:
     """Claim the event, call the model at most twice, and write one cycle."""
     if game_time.tzinfo is None:
@@ -488,6 +489,7 @@ def run_event_cycle(
         claimed_at=stamp,
         prompt_version=version,
         cutoff_flag=cutoff,
+        run_mode=_check_run_mode(run_mode),
     )
     if after_claim is not None:
         after_claim(owned)
@@ -594,6 +596,7 @@ def run_slot_cycle(
     persist_hook: Callable[[], None] | None = None,
     settings: LeagueSettings | None = None,
     metrics: Metrics | None = None,
+    run_mode: str = "live",
 ) -> AgentCycle:
     """Claim ``(agent_id, slot_key)`` and run the same cycle as an event."""
     if game_time.tzinfo is None:
@@ -618,6 +621,7 @@ def run_slot_cycle(
         claimed_at=stamp,
         prompt_version=version,
         cutoff_flag=cutoff,
+        run_mode=_check_run_mode(run_mode),
     )
     if after_claim is not None:
         after_claim(owned)
@@ -674,6 +678,12 @@ def run_slot_cycle(
     return stored
 
 
+def _check_run_mode(run_mode: str) -> str:
+    if run_mode not in ("live", "replay_t1"):
+        raise ValueError(f"run_mode must be live or replay_t1: {run_mode!r}")
+    return run_mode
+
+
 def _cutoff(model: str, mode: str, game_time: datetime, window_start: date | None) -> str | None:
     if mode != "backtest":
         return None
@@ -689,6 +699,7 @@ def _claim(
     claimed_at: datetime,
     prompt_version: str,
     cutoff_flag: str | None,
+    run_mode: str = "live",
 ) -> tuple[AgentCycle, bool]:
     existing = _find(session, agent_id, event_id)
     if existing is not None:
@@ -703,6 +714,7 @@ def _claim(
         cutoff_flag=cutoff_flag,
         cost_status="unknown",
         cost_usd=None,
+        run_mode=run_mode,
     )
     session.add(cycle)
     try:
@@ -724,6 +736,7 @@ def _claim_slot(
     claimed_at: datetime,
     prompt_version: str,
     cutoff_flag: str | None,
+    run_mode: str = "live",
 ) -> tuple[AgentCycle, bool]:
     existing = _find_slot(session, agent_id, slot_key)
     if existing is not None:
@@ -739,6 +752,7 @@ def _claim_slot(
         cutoff_flag=cutoff_flag,
         cost_status="unknown",
         cost_usd=None,
+        run_mode=run_mode,
     )
     session.add(cycle)
     try:
@@ -1594,6 +1608,7 @@ def _risk(
     drops: list[dict[str, str]] = []
     quotes = dict(marks)
     needed = [item.parsed.ticker for item in valid if item.parsed.ticker not in quotes]
+    needed.extend(row.ticker for row in held if row.ticker not in quotes and row.ticker not in needed)
     quotes.update(latest_known_prices(session, needed, game_time))
     for item in valid:
         if item.parsed.action == "sell" and item.parsed.ticker not in quotes:
