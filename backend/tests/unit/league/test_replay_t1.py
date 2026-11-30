@@ -174,6 +174,7 @@ def test_replay_walks_the_session_once_and_fetches_a_proposed_ticker() -> None:
         session.expire_all()
         assert report.session_date == date(2026, 11, 20)
         assert report.close_calls == 1
+        assert report.news_requests == 0
         assert report.split_calls == 1
         assert report.minute_requests == 2
         cycles = session.scalars(select(AgentCycle).where(AgentCycle.agent_id == built["agent"].id)).all()

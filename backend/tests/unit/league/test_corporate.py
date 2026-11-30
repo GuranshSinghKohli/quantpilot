@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -212,6 +212,62 @@ def test_a_split_before_the_open_or_without_a_close_is_not_applied(league_sessio
     assert session.get(Position, (seed.portfolio_id, "QQE")).qty == Decimal("8.000000")
     assert session.get(Position, (seed.portfolio_id, "QQM")).qty == Decimal("4.000000")
     assert session.get(AppliedSplit, ("QQM", DAY.date())) is None
+
+
+def test_three_for_two_avg_cost_is_half_even_at_four_dp(league_session) -> None:
+    """15.000075 * 2 / 3 is 10.00005. Half-even at 4 dp keeps 10.0000. Half-up would be 10.0001.
+
+    ``avg_cost`` is Numeric(14, 4), so the row cannot hold 15.000075. The
+    stored split uses the 4 dp value the column kept, through the same function.
+    """
+    session, seed, _engine = league_session
+    portfolio = session.get(Portfolio, seed.portfolio_id)
+    portfolio.cash = Decimal("500")
+    avg = Decimal("15.000075")
+    basis = Decimal("30.0002")
+    exact = avg * Decimal("2") / Decimal("3")
+    assert exact == Decimal("10.00005")
+    assert exact.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP) == Decimal("10.0001")
+    assert exact.quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN) == Decimal("10.0000")
+    adjustment = adjust_for_split(
+        Decimal("2"), avg, basis, Decimal("2"), Decimal("3"), Decimal("30")
+    )
+    assert adjustment.avg_cost == Decimal("10.0000")
+    assert adjustment.qty == Decimal("3.000000")
+    assert adjustment.cost_basis == basis
+    session.add(
+        Position(
+            portfolio_id=seed.portfolio_id,
+            ticker="QQ3",
+            qty=Decimal("2"),
+            avg_cost=avg,
+            cost_basis=basis,
+        )
+    )
+    prior = previous_session(CALENDAR, DAY.date())
+    session.add(DailyClose(ticker="QQ3", session_date=prior, c=Decimal("30"), feed="test"))
+    session.add(
+        Split(
+            ticker="QQ3",
+            execution_date=DAY.date(),
+            split_from=Decimal("2"),
+            split_to=Decimal("3"),
+        )
+    )
+    session.flush()
+    session.expire_all()
+    held = session.get(Position, (seed.portfolio_id, "QQ3"))
+    assert held.avg_cost == Decimal("15.0001")
+    from_column = adjust_for_split(
+        held.qty, held.avg_cost, held.cost_basis, Decimal("2"), Decimal("3"), Decimal("30")
+    )
+    assert from_column.avg_cost == Decimal("10.0001")
+    assert apply_due_splits(session, _open(), CALENDAR) == 1
+    session.expire_all()
+    stored = session.get(Position, (seed.portfolio_id, "QQ3"))
+    assert stored.qty == Decimal("3.000000")
+    assert stored.avg_cost == from_column.avg_cost
+    assert stored.cost_basis == basis
 
 
 @given(

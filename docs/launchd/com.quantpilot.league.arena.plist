@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Sample only. launchctl load is a separate step.
+  StartCalendarInterval uses the Mac's local timezone.
+  Hour 6 is 06:00 ET when that timezone is America/New_York.
+  Weekday 1-5 is Monday-Friday. 0 and 7 are Sunday.
+  Create logs/ before loading so the two paths exist.
+  Postgres, Redis, league Neo4j on 7688, and `OLLAMA_KEEP_ALIVE=2h ollama serve`
+  have to already be running. This job does not start them.
+-->
+<dict>
+  <key>Label</key>
+  <string>com.quantpilot.league.arena</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/guranshkohli/quantpilot</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/guranshkohli/quantpilot/backend/.venv/bin/python</string>
+    <string>/Users/guranshkohli/quantpilot/scripts/run_arena_day.py</string>
+    <string>--roster</string>
+    <string>free</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Weekday</key>
+      <integer>1</integer>
+      <key>Hour</key>
+      <integer>6</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+    <dict>
+      <key>Weekday</key>
+      <integer>2</integer>
+      <key>Hour</key>
+      <integer>6</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+    <dict>
+      <key>Weekday</key>
+      <integer>3</integer>
+      <key>Hour</key>
+      <integer>6</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+    <dict>
+      <key>Weekday</key>
+      <integer>4</integer>
+      <key>Hour</key>
+      <integer>6</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+    <dict>
+      <key>Weekday</key>
+      <integer>5</integer>
+      <key>Hour</key>
+      <integer>6</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+  </array>
+  <key>StandardOutPath</key>
+  <string>/Users/guranshkohli/quantpilot/logs/arena-day.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/guranshkohli/quantpilot/logs/arena-day.err</string>
+</dict>
+</plist>

@@ -1,0 +1,245 @@
+"""Replay one XNYS session for the arena roster.
+
+A live run uses dev database quantpilot, Massive, and the roster's models.
+``--dry-run`` uses a hold-only model client and makes no Massive calls. It may
+use quantpilot_test. Any other database is refused.
+
+The free roster also requires Ollama already listening, then warms each local
+model once. This script does not start ``ollama serve``.
+
+Example:
+  backend/.venv/bin/python scripts/run_arena_day.py --roster free
+  backend/.venv/bin/python scripts/run_arena_day.py --date 2026-11-20 --dry-run
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+import urllib.request
+from datetime import date, datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+_BACKEND = Path(__file__).resolve().parents[1] / "backend"
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_BACKEND) not in sys.path:
+    sys.path.insert(0, str(_BACKEND))
+
+from decimal import Decimal  # noqa: E402
+
+from app.core.settings import get_settings  # noqa: E402
+from app.db.session import SessionLocal  # noqa: E402
+from app.league.arena_day import (  # noqa: E402
+    arena_database,
+    assert_connected_database,
+    ensure_roster,
+    render_day_report,
+)
+from app.league.config import LeagueSettings  # noqa: E402
+from app.league.cycle import ProposalBatch  # noqa: E402
+from app.league.local_url import LeagueDatabaseRefused  # noqa: E402
+from app.league.market.daily_closes import completed_sessions  # noqa: E402
+from app.league.market.massive_data import MarketKeyMissing, build_massive_client  # noqa: E402
+from app.league.neo4j_guard import LeagueNeo4jRefused, assert_league_neo4j_uri  # noqa: E402
+from app.league.replay_t1 import ReplayNotReady, run_replay_t1  # noqa: E402
+from app.league.roster import FREE_ROSTER_PATH, DEFAULT_ROSTER_PATH, RosterError, load_roster  # noqa: E402
+from app.league.session_news import NewsKeyMissing, load_trade_edges  # noqa: E402
+from app.league.sim.xnys import XNYSCalendar  # noqa: E402
+from app.league.universe import load_universe  # noqa: E402
+from app.league.worker import warm_ollama_models  # noqa: E402
+from app.league.llm import LeagueLLMClient  # noqa: E402
+from app.pipeline.retry import RetryPolicy  # noqa: E402
+from app.pipeline.sources.http import SourceClient, Throttle  # noqa: E402
+
+class _DryMarket:
+    def get_json(self, target, params=None, *, operation):
+        raise RuntimeError("dry-run made a Massive call")
+
+
+class _HoldModel:
+    def generate_structured(self, **kwargs):
+        del kwargs
+        return SimpleNamespace(
+            data=ProposalBatch(proposals=[]),
+            tokens_in=1,
+            tokens_out=1,
+            cost_usd=Decimal("0"),
+            cost_status="priced",
+            latency_ms=1,
+        )
+
+
+class _ByAgent:
+    def __init__(self, clients: dict[str, LeagueLLMClient]) -> None:
+        self._clients = clients
+
+    def generate_structured(self, **kwargs):
+        agent_id = str((kwargs.get("context") or {}).get("agent_id") or "")
+        return self._clients[agent_id].generate_structured(**kwargs)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run one arena session as a T+1 replay.")
+    parser.add_argument("--date", help="YYYY-MM-DD. Default: previous completed XNYS session.")
+    parser.add_argument("--roster", choices=("free", "default"), default="default")
+    parser.add_argument("--dry-run", action="store_true", help="Fake LLM. No Massive calls.")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    now = datetime.now(timezone.utc)
+    calendar = XNYSCalendar()
+    if args.date:
+        try:
+            session_date = date.fromisoformat(args.date)
+        except ValueError:
+            print("date must be YYYY-MM-DD", file=sys.stderr)
+            return 2
+    else:
+        finished = completed_sessions(calendar, now, 1)
+        if not finished:
+            print("no completed session", file=sys.stderr)
+            return 2
+        session_date = finished[0]
+    settings = get_settings()
+    try:
+        expected = arena_database(settings.DATABASE_URL, dry_run=args.dry_run)
+    except LeagueDatabaseRefused as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    desk = LeagueSettings()
+    roster_path = FREE_ROSTER_PATH if args.roster == "free" else DEFAULT_ROSTER_PATH
+    try:
+        rows = load_roster(_ROOT / roster_path)
+    except RosterError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.roster == "free" and not args.dry_run:
+        if not _ollama_up(desk.OLLAMA_BASE_URL):
+            print(
+                f"Ollama is not up at {desk.OLLAMA_BASE_URL}. Start it with OLLAMA_KEEP_ALIVE=2h ollama serve.",
+                file=sys.stderr,
+            )
+            return 2
+        models = tuple(row.llm_model for row in rows)
+        warm_ollama_models(models, lambda model: LeagueLLMClient(model))
+    universe = load_universe(_ROOT / "config" / "universe.csv")
+    driver = None
+    session = SessionLocal()
+    try:
+        assert_connected_database(session, expected)
+        books = ensure_roster(session, rows, now=now, starting_cash=desk.STARTING_CASH)
+        if args.dry_run:
+            market = _DryMarket()
+            news_client = None
+            cypher = None
+            client = _HoldModel()
+            edges = ()
+        else:
+            market = build_massive_client(settings)
+            news_client = _news_client(settings)
+            names = {listing.ticker for listing in universe.listings}
+            edges = load_trade_edges(session, names)
+            driver, cypher = _league_cypher(settings)
+            clients = {
+                str(agent.id): LeagueLLMClient(agent.llm_model) for agent, _portfolio in books
+            }
+            client = _ByAgent(clients)
+        started = time.perf_counter()
+        replay = run_replay_t1(
+            session,
+            now=now,
+            calendar=calendar,
+            market=market,
+            universe=universe,
+            agents=tuple(agent for agent, _portfolio in books),
+            portfolio_ids=tuple(portfolio.id for _agent, portfolio in books),
+            base_url=settings.MARKET_BASE_URL,
+            settings=desk,
+            on=session_date,
+            fetch=not args.dry_run,
+            news_client=news_client,
+            news_edges=edges,
+            client=client,
+            cypher=cypher,
+        )
+        wall = time.perf_counter() - started
+        bounds = calendar.session_bounds(session_date)
+        if bounds is None:
+            print(f"{session_date.isoformat()} is not a session", file=sys.stderr)
+            return 2
+        print(
+            render_day_report(
+                session,
+                books,
+                session_date=session_date,
+                opened=bounds[0],
+                closed=bounds[1],
+                replay=replay,
+                wall_seconds=wall,
+                roster=args.roster,
+                dry_run=args.dry_run,
+                database=expected,
+            ),
+            end="",
+        )
+    except (
+        ReplayNotReady,
+        LeagueDatabaseRefused,
+        LeagueNeo4jRefused,
+        MarketKeyMissing,
+        NewsKeyMissing,
+    ) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    finally:
+        session.close()
+        if driver is not None:
+            driver.close()
+    return 0
+
+
+def _ollama_up(base_url: str) -> bool:
+    url = base_url.rstrip("/") + "/api/tags"
+    try:
+        with urllib.request.urlopen(url, timeout=2) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def _news_client(settings):
+    key = settings.NEWS_API_KEY.get_secret_value().strip()
+    if not key:
+        raise NewsKeyMissing()
+    return SourceClient(
+        provider="massive",
+        base_url=settings.NEWS_BASE_URL,
+        headers={"Authorization": f"Bearer {key}", "Accept": "application/json"},
+        timeout_s=settings.SOURCE_TIMEOUT_SECONDS,
+        throttle=Throttle(settings.NEWS_REQUESTS_PER_MINUTE),
+        policy=RetryPolicy.from_settings(settings),
+        max_retry_after_s=settings.SOURCE_MAX_RETRY_AFTER_SECONDS,
+    )
+
+
+def _league_cypher(settings):
+    from neo4j import GraphDatabase
+
+    uri = assert_league_neo4j_uri(settings.NEO4J_URI)
+    driver = GraphDatabase.driver(
+        uri,
+        auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD.get_secret_value()),
+    )
+
+    def run(query, params):
+        with driver.session() as graph:
+            return [record.data() for record in graph.run(query, params or {})]
+
+    return driver, run
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

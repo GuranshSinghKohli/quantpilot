@@ -5,13 +5,17 @@ the previous completed XNYS session is replayed on a ``ManualClock``:
 
 1. The grouped daily close for that session, if it is not stored yet.
 2. The rolling split refresh (today−lookback through today+lookahead).
-3. Minute bars for the tickers that day needs: open positions, open orders,
+3. News published during that session, through the existing Massive news
+   adapter, scored into ``league.impact_events``. The request count is on
+   the report. An article outside ``[open, close)`` is not scored.
+4. Minute bars for the tickers that day needs: open positions, open orders,
    and the root and affected tickers of impact events published during the
    session. The request count is on the report.
-4. The session's slots (10:00, 12:30, 15:30 ET, when that instant is inside
+5. The session's slots (10:00, 12:30, 15:30 ET, when that instant is inside
    the session) and each event, at that instant's game time. The split job
    runs at the open, before any cycle. Fills and stop-loss run after each
-   instant. The equity snapshot is written at the close.
+   instant. The equity snapshot is written at the close. Agents still see an
+   article only once ``published_at`` is at or before game time.
 
 A ticker an agent proposes that has no in-session bar is fetched once, through
 the caller's client, before the fill loop reaches the order. The production
@@ -29,7 +33,7 @@ bars: the slot and event claims already own that.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any, Sequence
 from zoneinfo import ZoneInfo
 
@@ -64,6 +68,8 @@ class ReplayReport:
     close_calls: int
     split_calls: int
     cycles: int
+    news_requests: int = 0
+    events_stored: int = 0
 
 
 def replay_ready(now: datetime, settings: LeagueSettings | None = None) -> bool:
@@ -141,6 +147,22 @@ def session_tickers(session: Session, session_date: date, calendar) -> tuple[str
     return tuple(names)
 
 
+def session_ready(now: datetime, session_date: date, settings: LeagueSettings | None = None) -> bool:
+    """True once New York time has reached 00:30 ET on the day after ``session_date``."""
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    desk = settings if settings is not None else LeagueSettings()
+    ready_at = datetime(
+        session_date.year,
+        session_date.month,
+        session_date.day,
+        desk.REPLAY_START_HOUR_ET,
+        desk.REPLAY_START_MINUTE_ET,
+        tzinfo=_NY,
+    ) + timedelta(days=1)
+    return now >= ready_at
+
+
 def run_replay_t1(
     session: Session,
     *,
@@ -152,36 +174,83 @@ def run_replay_t1(
     portfolio_ids: Sequence,
     base_url: str,
     settings: LeagueSettings | None = None,
+    on: date | None = None,
+    fetch: bool = True,
+    news_client=None,
+    news_edges: Sequence = (),
     **cycle_kwargs: Any,
 ) -> ReplayReport:
-    """Replay the previous completed session. ``now`` is the wall clock."""
+    """Replay one completed session. ``now`` is the wall clock.
+
+    ``on`` selects that session. When it is omitted, the previous completed
+    session is used and the clock must already be past the daily start.
+    A passed date waits until 00:30 ET on the following calendar day.
+    ``news_client`` fetches that session's articles before the minute bars
+    and the walk. ``fetch=False`` skips Massive entirely.
+    """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     desk = settings if settings is not None else cycle_kwargs.get("settings") or LeagueSettings()
-    if not replay_ready(now, desk):
-        raise ReplayNotReady("replay starts at the configured New York time")
-    finished = completed_sessions(calendar, now, 1)
-    if not finished:
-        raise ReplayNotReady("no completed session")
-    session_date = finished[0]
+    if on is None:
+        if not replay_ready(now, desk):
+            raise ReplayNotReady("replay starts at the configured New York time")
+        finished = completed_sessions(calendar, now, 1)
+        if not finished:
+            raise ReplayNotReady("no completed session")
+        session_date = finished[0]
+    else:
+        if calendar.session_bounds(on) is None:
+            raise ReplayNotReady(f"{on.isoformat()} is not a session")
+        if not session_ready(now, on, desk):
+            raise ReplayNotReady(f"{on.isoformat()} waits until 00:30 ET the next day")
+        session_date = on
     names = tuple(listing.ticker for listing in universe.listings)
-    report = refresh_market(
-        session,
-        market,
-        names,
-        now,
-        calendar,
-        base_url=base_url,
-        settings=desk,
-    )
-    # The grouped refresh covers the lookback. This session is inside it once
-    # its close is at or before ``now``, which is how it was chosen.
-    needed = session_tickers(session, session_date, calendar)
-    minute_requests = _ensure_bars(session, market, needed, session_date, calendar, base_url)
+    news_requests = 0
+    events_stored = 0
+    if fetch:
+        report = refresh_market(
+            session,
+            market,
+            names,
+            now,
+            calendar,
+            base_url=base_url,
+            settings=desk,
+        )
+        close_calls = report.close_calls
+        split_calls = report.split_calls
+    else:
+        close_calls = 0
+        split_calls = 0
     bounds = calendar.session_bounds(session_date)
     if bounds is None:
         raise ReplayNotReady(f"{session_date.isoformat()} is not a session")
     opened, closed = bounds
+    if fetch and news_client is not None:
+        from app.league.session_news import fetch_session_news
+
+        news_report = fetch_session_news(
+            session,
+            news_client,
+            opened=opened,
+            closed=closed,
+            universe=names,
+            now=now,
+            edges=tuple(news_edges),
+        )
+        news_requests = news_report.requests
+        events_stored = news_report.stored
+        if news_report.texts:
+            cycle_kwargs = dict(cycle_kwargs)
+            merged = dict(cycle_kwargs.get("news_text") or {})
+            merged.update(news_report.texts)
+            cycle_kwargs["news_text"] = merged
+    # The grouped refresh covers the lookback. This session is inside it once
+    # its close is at or before ``now``, which is how it was chosen.
+    needed = session_tickers(session, session_date, calendar)
+    minute_requests = (
+        _ensure_bars(session, market, needed, session_date, calendar, base_url) if fetch else 0
+    )
     from app.league.sim.clock import ManualClock
 
     clock = ManualClock(opened)
@@ -211,14 +280,15 @@ def run_replay_t1(
             settings=desk,
             calendar=calendar,
         )
-        on_demand += _ensure_bars(
-            session,
-            market,
-            _open_order_tickers(session, session_date, calendar),
-            session_date,
-            calendar,
-            base_url,
-        )
+        if fetch:
+            on_demand += _ensure_bars(
+                session,
+                market,
+                _open_order_tickers(session, session_date, calendar),
+                session_date,
+                calendar,
+                base_url,
+            )
         fill_open_orders(
             session, lock, clock.now(), clock, calendar, desk, portfolio_ids=tuple(portfolio_ids)
         )
@@ -232,14 +302,15 @@ def run_replay_t1(
             portfolio_ids=tuple(portfolio_ids),
         )
     clock.set(closed)
-    on_demand += _ensure_bars(
-        session,
-        market,
-        _open_order_tickers(session, session_date, calendar),
-        session_date,
-        calendar,
-        base_url,
-    )
+    if fetch:
+        on_demand += _ensure_bars(
+            session,
+            market,
+            _open_order_tickers(session, session_date, calendar),
+            session_date,
+            calendar,
+            base_url,
+        )
     fill_open_orders(
         session, lock, clock.now(), clock, calendar, desk, portfolio_ids=tuple(portfolio_ids)
     )
@@ -248,9 +319,11 @@ def run_replay_t1(
         session_date=session_date,
         minute_requests=minute_requests,
         on_demand_requests=on_demand,
-        close_calls=report.close_calls,
-        split_calls=report.split_calls,
+        close_calls=close_calls,
+        split_calls=split_calls,
         cycles=cycles,
+        news_requests=news_requests,
+        events_stored=events_stored,
     )
 
 
