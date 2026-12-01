@@ -103,3 +103,4 @@ evals/reports/**/*.md
 # impeccable-ignore-end
 .claude/
 .impeccable/
+logs/
