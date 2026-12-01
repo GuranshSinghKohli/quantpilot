@@ -49,12 +49,18 @@ from app.league.neo4j_guard import (  # noqa: E402
 )
 from app.league.market.refresh import MarketDataUnavailable  # noqa: E402
 from app.league.replay_t1 import ReplayNotReady, run_replay_t1  # noqa: E402
-from app.league.roster import FREE_ROSTER_PATH, DEFAULT_ROSTER_PATH, RosterError, load_roster  # noqa: E402
+from app.league.roster import (  # noqa: E402
+    CLOUD_ROSTER_PATH,
+    DEFAULT_ROSTER_PATH,
+    FREE_ROSTER_PATH,
+    RosterError,
+    load_roster,
+)
 from app.league.session_news import NewsKeyMissing, load_trade_edges  # noqa: E402
 from app.league.sim.xnys import XNYSCalendar  # noqa: E402
 from app.league.universe import load_universe  # noqa: E402
 from app.league.worker import warm_ollama_models  # noqa: E402
-from app.league.llm import LeagueLLMClient  # noqa: E402
+from app.league.llm import LeagueLLMClient, RunSpend  # noqa: E402
 from app.pipeline.retry import RetryPolicy  # noqa: E402
 from app.pipeline.sources.http import SourceClient, Throttle  # noqa: E402
 
@@ -88,7 +94,7 @@ class _ByAgent:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run one arena session as a T+1 replay.")
     parser.add_argument("--date", help="YYYY-MM-DD. Default: previous completed XNYS session.")
-    parser.add_argument("--roster", choices=("free", "default"), default="default")
+    parser.add_argument("--roster", choices=("free", "default", "cloud"), default="default")
     parser.add_argument("--dry-run", action="store_true", help="Fake LLM. No Massive calls.")
     return parser.parse_args(argv)
 
@@ -116,7 +122,12 @@ def main(argv: list[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 2
     desk = LeagueSettings()
-    roster_path = FREE_ROSTER_PATH if args.roster == "free" else DEFAULT_ROSTER_PATH
+    if args.roster == "free":
+        roster_path = FREE_ROSTER_PATH
+    elif args.roster == "cloud":
+        roster_path = CLOUD_ROSTER_PATH
+    else:
+        roster_path = DEFAULT_ROSTER_PATH
     try:
         rows = load_roster(_ROOT / roster_path)
     except RosterError as exc:
@@ -143,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         session = SessionLocal()
         assert_connected_database(session, expected)
         books = ensure_roster(session, rows, now=now, starting_cash=desk.STARTING_CASH)
+        spend = RunSpend(desk.LEAGUE_RUN_MAX_USD)
         if args.dry_run:
             market = _DryMarket()
             news_client = None
@@ -155,7 +167,8 @@ def main(argv: list[str] | None = None) -> int:
             names = {listing.ticker for listing in universe.listings}
             edges = load_trade_edges(session, names)
             clients = {
-                str(agent.id): LeagueLLMClient(agent.llm_model) for agent, _portfolio in books
+                str(agent.id): LeagueLLMClient(agent.llm_model, run_spend=spend)
+                for agent, _portfolio in books
             }
             client = _ByAgent(clients)
         started = time.perf_counter()
@@ -175,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
             news_edges=edges,
             client=client,
             cypher=cypher,
+            run_spend=spend,
         )
         wall = time.perf_counter() - started
         bounds = calendar.session_bounds(session_date)

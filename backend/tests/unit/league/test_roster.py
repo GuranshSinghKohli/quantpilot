@@ -82,6 +82,23 @@ def test_free_roster_uses_the_same_twins_on_the_two_local_models(monkeypatch) ->
     assert load_price_catalog().get("ollama/qwen2.5:3b") is not None
     monkeypatch.setenv("LEAGUE_ROSTER", "free")
     assert {row.llm_model for row in load_roster()} == {"ollama/qwen2.5:7b", "ollama/llama3.1:8b"}
+    monkeypatch.setenv("LEAGUE_ROSTER", "cloud")
+    cloud = load_roster()
+    _assert_twins(
+        cloud,
+        {"google/gemma-3-12b-it", "mistralai/mistral-small-24b-instruct-2501"},
+    )
+    assert paid.isdisjoint({row.llm_model for row in cloud})
+    catalog = load_price_catalog()
+    for model in {row.llm_model for row in cloud}:
+        price = catalog.get(model)
+        assert price is not None
+        assert price.training_cutoff is not None
+        assert price.training_cutoff < date(2026, 10, 16)
+        assert price.input_usd_per_mtok <= Decimal("0.30")
+        assert price.output_usd_per_mtok <= Decimal("1.20")
+        assert price.seed_honored is True
+        assert price.allow_fallbacks is False
     monkeypatch.setenv("LEAGUE_ROSTER", "nope")
     with pytest.raises(RosterError, match="unknown roster"):
         load_roster()

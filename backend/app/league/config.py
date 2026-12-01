@@ -79,6 +79,7 @@ class LeagueSettings(BaseSettings):
     MIN_ORDER_USD: Decimal = Field(default_factory=lambda: Decimal("5"))
     LEAGUE_CYCLES_ENABLED: bool = True
     LEAGUE_ROSTER: str = ""
+    LEAGUE_RUN_MAX_USD: Decimal = Field(default_factory=lambda: Decimal("0.50"))
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     LEAGUE_OLLAMA_TIMEOUT_SECONDS: float = 240
     REPLAY_START_HOUR_ET: int = 0

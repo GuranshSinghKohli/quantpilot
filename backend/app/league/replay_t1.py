@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, Sequence
 from zoneinfo import ZoneInfo
 
@@ -72,6 +73,9 @@ class ReplayReport:
     news_requests: int = 0
     events_stored: int = 0
     skipped_not_available: int = 0
+    run_spent_usd: Decimal | None = None
+    run_cap_usd: Decimal | None = None
+    run_stopped: bool = False
 
 
 # ret_20d divides the newest close by the close 21 sessions earlier.
@@ -188,6 +192,7 @@ def run_replay_t1(
     fetch: bool = True,
     news_client=None,
     news_edges: Sequence = (),
+    run_spend: Any = None,
     **cycle_kwargs: Any,
 ) -> ReplayReport:
     """Replay one completed session. ``now`` is the wall clock.
@@ -283,6 +288,8 @@ def run_replay_t1(
     lock = MemoryLock()
     for moment, kind, payload in cycle_moments(calendar, session_date, events):
         clock.set(moment)
+        if run_spend is not None and run_spend.stopped:
+            break
         cycles += _run_moment(
             session,
             kind=kind,
@@ -295,6 +302,7 @@ def run_replay_t1(
             cycle_kwargs=cycle_kwargs,
             settings=desk,
             calendar=calendar,
+            run_spend=run_spend,
         )
         if fetch:
             on_demand += _ensure_bars(
@@ -345,6 +353,9 @@ def run_replay_t1(
         news_requests=news_requests,
         events_stored=events_stored,
         skipped_not_available=skipped_not_available,
+        run_spent_usd=None if run_spend is None else run_spend.spent,
+        run_cap_usd=None if run_spend is None else run_spend.cap,
+        run_stopped=False if run_spend is None else bool(run_spend.stopped),
     )
 
 
@@ -361,6 +372,7 @@ def _run_moment(
     cycle_kwargs,
     settings,
     calendar,
+    run_spend=None,
 ) -> int:
     kwargs = dict(cycle_kwargs)
     kwargs.pop("mode", None)
@@ -370,6 +382,8 @@ def _run_moment(
     desk = settings
     ran = 0
     for agent, portfolio_id in zip(agents, portfolio_ids, strict=True):
+        if run_spend is not None and run_spend.stopped:
+            break
         if kind == "event" and isinstance(interest, set) and interest.isdisjoint(_event_names(payload)):
             continue
         common = dict(

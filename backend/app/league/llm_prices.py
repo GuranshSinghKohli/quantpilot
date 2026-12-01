@@ -25,6 +25,7 @@ _COLUMNS = (
     "quantizations",
     "price_source",
     "as_of",
+    "seed_honored",
 )
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PRICE_PATH = "config/llm_prices.csv"
@@ -53,6 +54,7 @@ class ModelPrice:
     quantizations: tuple[str, ...]
     price_source: str
     as_of: date
+    seed_honored: bool = True
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,21 @@ def price_call(
         Decimal(tokens_in) * input_per_mtok + Decimal(tokens_out) * output_per_mtok
     ) / Decimal(1_000_000)
     return raw.quantize(Decimal("0.00000001"))
+
+
+def listed_max_usd(row: ModelPrice) -> Decimal:
+    """Worst-case USD of one call at this row's list price.
+
+    The output cannot exceed ``max_tokens``. A call whose own token counts are
+    missing is charged that same ceiling on the input side. The result is the
+    listed maximum, including when the row's price is zero.
+    """
+    return price_call(
+        row.max_tokens,
+        row.max_tokens,
+        row.input_usd_per_mtok,
+        row.output_usd_per_mtok,
+    )
 
 
 def resolve_cost(
@@ -163,6 +180,7 @@ def _parse_row(raw: dict[str, str | None]) -> ModelPrice:
         quantizations=quantizations,
         price_source=_required(raw, "price_source"),
         as_of=_date(_required(raw, "as_of"), "as_of"),
+        seed_honored=_bool(raw, "seed_honored", model_id),
     )
 
 
@@ -193,6 +211,15 @@ def _positive_int(raw: dict[str, str | None], column: str, model_id: str) -> int
     if value < 1 or value > MAX_OUTPUT_TOKENS:
         raise PriceCatalogError(f"{column} for {model_id} must be 1..{MAX_OUTPUT_TOKENS}")
     return value
+
+
+def _bool(raw: dict[str, str | None], column: str, model_id: str) -> bool:
+    text = _required(raw, column)
+    if text == "true":
+        return True
+    if text == "false":
+        return False
+    raise PriceCatalogError(f"{column} for {model_id} must be true or false")
 
 
 def _date(text: str, column: str) -> date:

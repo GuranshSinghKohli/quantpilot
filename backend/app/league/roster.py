@@ -1,6 +1,7 @@
 """Checked-in arena roster. Twelve rows. No default model beyond this file.
 
-`LEAGUE_ROSTER=free` selects `config/arena_roster_free.csv`. An empty value
+`LEAGUE_ROSTER=free` selects `config/arena_roster_free.csv`.
+`LEAGUE_ROSTER=cloud` selects `config/arena_roster_cloud.csv`. An empty value
 selects `config/arena_roster.csv`.
 """
 
@@ -27,6 +28,7 @@ _RISK = ("conservative", "balanced", "aggressive")
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ROSTER_PATH = "config/arena_roster.csv"
 FREE_ROSTER_PATH = "config/arena_roster_free.csv"
+CLOUD_ROSTER_PATH = "config/arena_roster_cloud.csv"
 
 
 class RosterError(Exception):
@@ -109,6 +111,8 @@ def _selected_path() -> str:
         return DEFAULT_ROSTER_PATH
     if profile == "free":
         return FREE_ROSTER_PATH
+    if profile == "cloud":
+        return CLOUD_ROSTER_PATH
     raise RosterError(f"unknown roster profile: {profile}")
 
 

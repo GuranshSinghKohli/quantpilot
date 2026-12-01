@@ -187,6 +187,7 @@ def render_day_report(
         ),
         f"skipped_not_available {replay.skipped_not_available}",
         f"events_stored {replay.events_stored}",
+        _run_cap_line(replay),
         "cycles",
     ]
     orders = {"accepted": 0, "filled": 0, "expired": 0, "rejected": 0}
@@ -249,6 +250,16 @@ def render_day_report(
         equity = "missing" if line.equity is None else f"{line.equity:.4f}"
         lines.append(f"  {line.name} {equity}")
     return "\n".join(lines) + "\n"
+
+
+def _run_cap_line(replay: ReplayReport) -> str:
+    if replay.run_cap_usd is None:
+        return "run_cap_usd unset"
+    spent = Decimal("0") if replay.run_spent_usd is None else replay.run_spent_usd
+    return (
+        f"run_cap_usd {replay.run_cap_usd} spent {spent} "
+        f"stopped {str(replay.run_stopped).lower()}"
+    )
 
 
 def _agent_line(session, agent: Agent, portfolio_id, session_date: date, closed: datetime) -> AgentLine:

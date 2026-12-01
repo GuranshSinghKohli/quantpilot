@@ -24,6 +24,7 @@ from app.league.config import LeagueSettings
 from app.league.llm_prices import (
     DEFAULT_MAX_TOKENS,
     PriceCatalog,
+    listed_max_usd,
     load_price_catalog,
     price_call,
     resolve_cost,
@@ -67,6 +68,49 @@ class LeagueLLMError(RuntimeError):
         self.normalized = list(normalized or [])
 
 
+class RunCostCap(Exception):
+    """The next call's worst-case cost would pass the run's dollar cap.
+
+    The transport is not called. ``spent`` is the cost already counted.
+    ``reserve`` is the amount this call would have added.
+    """
+
+    def __init__(self, spent: Decimal, cap: Decimal, reserve: Decimal) -> None:
+        self.spent = spent
+        self.cap = cap
+        self.reserve = reserve
+        super().__init__(f"run cost cap: spent {spent} plus {reserve} exceeds {cap}")
+
+
+class RunSpend:
+    """One arena run's summed model cost. Shared by every client in that run."""
+
+    def __init__(self, cap: Decimal) -> None:
+        self.cap = cap
+        self.spent = Decimal("0")
+        self.stopped = False
+
+    def authorize(self, reserve: Decimal) -> None:
+        """Hold ``reserve`` before the call. A call that would pass the cap is refused."""
+        if reserve < 0:
+            raise ValueError("reserve must be >= 0")
+        if self.stopped or self.spent + reserve > self.cap:
+            self.stopped = True
+            raise RunCostCap(self.spent, self.cap, reserve)
+        self.spent += reserve
+
+    def settle(self, reserve: Decimal, actual: Decimal | None, status: str) -> None:
+        """Replace the hold with a priced or reported cost.
+
+        An unknown cost keeps the hold. That hold is the listed maximum,
+        not zero.
+        """
+        if status in {"priced", "reported"} and actual is not None:
+            self.spent = self.spent - reserve + actual
+        if self.spent > self.cap:
+            self.stopped = True
+
+
 class BudgetHold(Exception):
     """The agent is at its daily token budget. The cycle holds."""
 
@@ -108,6 +152,7 @@ class LeagueLLMResult:
     max_tokens: int
     content: str = ""
     normalized: tuple = ()
+    seed_sent: bool = False
 
 
 Transport = Callable[[Outbound], HTTPResult]
@@ -177,6 +222,7 @@ class LeagueLLMClient:
         tracer: Any = None,
         keys: dict[str, str] | None = None,
         ollama_base_url: str | None = None,
+        run_spend: RunSpend | None = None,
     ) -> None:
         self.model_name = require_configured_model(model)
         self._route, self._wire_model = _parse_route(self.model_name)
@@ -199,6 +245,7 @@ class LeagueLLMClient:
         self._tracer = tracer
         self._keys = keys
         self._ollama_base_url = ollama_base_url
+        self.run_spend = run_spend if run_spend is not None else RunSpend(desk.LEAGUE_RUN_MAX_USD)
 
     def __repr__(self) -> str:
         return f"LeagueLLMClient(model={self.model_name!r})"
@@ -236,19 +283,20 @@ class LeagueLLMClient:
         row = _catalog_row(self._catalog, self.model_name, self._route, self._wire_model)
         max_tokens = row.max_tokens if row is not None else DEFAULT_MAX_TOKENS
         secret = self._api_key()
+        body, seed_sent = _body(
+            route=self._route,
+            wire_model=self._wire_model,
+            system=system,
+            user=user,
+            schema=schema,
+            max_tokens=max_tokens,
+            row=row,
+            seed=seed,
+        )
         outbound = Outbound(
             url=_url(self._route, self._ollama_base_url),
             headers=_headers(secret),
-            body=_body(
-                route=self._route,
-                wire_model=self._wire_model,
-                system=system,
-                user=user,
-                schema=schema,
-                max_tokens=max_tokens,
-                row=row,
-                seed=seed,
-            ),
+            body=body,
             timeout=self._timeout,
         )
         if self._route == "openrouter" and row is None:
@@ -260,22 +308,33 @@ class LeagueLLMClient:
                 cycle_id=cycle_id,
                 model=self.model_name,
             )
+        reserve = _call_reserve(row, self.run_spend.cap)
+        self.run_spend.authorize(reserve)
         started = self._monotonic()
-        payload, retries = self._send(outbound)
-        latency_ms = int((self._monotonic() - started) * 1000)
-        served = _served_provider(payload)
-        _warn_if_unpinned(row, served, self.model_name, agent_id, cycle_id)
-        result = _parse_success(
-            payload,
-            schema=schema,
-            model=self.model_name,
-            model_version=_model_version(row),
-            row=row,
-            latency_ms=latency_ms,
-            retries=retries,
-            served_provider=served,
-            max_tokens=max_tokens,
-        )
+        try:
+            payload, retries = self._send(outbound)
+            latency_ms = int((self._monotonic() - started) * 1000)
+            served = _served_provider(payload)
+            _warn_if_unpinned(row, served, self.model_name, agent_id, cycle_id)
+            result = _parse_success(
+                payload,
+                schema=schema,
+                model=self.model_name,
+                model_version=_model_version(row),
+                row=row,
+                latency_ms=latency_ms,
+                retries=retries,
+                served_provider=served,
+                max_tokens=max_tokens,
+                seed_sent=seed_sent,
+            )
+        except LeagueLLMError as exc:
+            self.run_spend.settle(reserve, exc.cost_usd, exc.cost_status)
+            raise
+        except Exception:
+            self.run_spend.settle(reserve, None, "unknown")
+            raise
+        self.run_spend.settle(reserve, result.cost_usd, result.cost_status)
         self._emit(
             {
                 "cycle_id": cycle_id,
@@ -288,6 +347,7 @@ class LeagueLLMClient:
                 "cost_usd": "unknown" if result.cost_usd is None else str(result.cost_usd),
                 "latency_ms": result.latency_ms,
                 "served_provider": result.served_provider,
+                "seed_sent": result.seed_sent,
             }
         )
         log_event(
@@ -303,6 +363,7 @@ class LeagueLLMClient:
             cost_usd="unknown" if result.cost_usd is None else str(result.cost_usd),
             latency_ms=result.latency_ms,
             served_provider=result.served_provider,
+            seed_sent=result.seed_sent,
         )
         return result
 
@@ -423,6 +484,20 @@ def _headers(secret: str) -> dict[str, str]:
     return headers
 
 
+def _honors_seed(route: str, row: Any) -> bool:
+    """True when this route's price row says the provider honours a seed."""
+    if row is None:
+        return route in {"ollama", "openai"}
+    return bool(row.seed_honored)
+
+
+def _call_reserve(row: Any, cap: Decimal) -> Decimal:
+    """USD held before a call. A missing price is the whole cap, not zero."""
+    if row is None:
+        return cap if cap > 0 else Decimal("0.00000001")
+    return listed_max_usd(row)
+
+
 def _body(
     *,
     route: str,
@@ -433,7 +508,7 @@ def _body(
     max_tokens: int,
     row: Any,
     seed: int | None = None,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], bool]:
     body: dict[str, Any] = {
         "model": wire_model,
         "temperature": TEMPERATURE,
@@ -445,17 +520,23 @@ def _body(
         "response_format": _response_format(schema),
     }
     if route == "openrouter" and row is not None:
+        # require_parameters keeps a pin that drops json_schema from serving the call.
+        # https://openrouter.ai/docs/guides/features/structured-outputs
         provider: dict[str, Any] = {
             "order": list(row.provider_order),
             "allow_fallbacks": False,
+            "require_parameters": True,
         }
         if row.quantizations:
             provider["quantizations"] = list(row.quantizations)
         body["provider"] = provider
-    # Ollama's OpenAI-compatible /v1/chat/completions documents a top-level seed.
-    if seed is not None and route in ("openrouter", "openai", "ollama"):
+    # A seed goes out only when that route's row says the provider honours it.
+    # OpenRouter lists seed on the pinned endpoint's supported_parameters.
+    # Ollama documents it on /v1/chat/completions. OpenAI documents it directly.
+    seed_sent = seed is not None and _honors_seed(route, row)
+    if seed_sent:
         body["seed"] = seed
-    return body
+    return body, seed_sent
 
 
 def _response_format(schema: Type[BaseModel]) -> dict[str, Any]:
@@ -666,6 +747,7 @@ def _parse_success(
     retries: int,
     served_provider: str,
     max_tokens: int,
+    seed_sent: bool = False,
 ) -> LeagueLLMResult:
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices:
@@ -706,6 +788,7 @@ def _parse_success(
         max_tokens=max_tokens,
         content=content,
         normalized=tuple(normalized),
+        seed_sent=seed_sent,
     )
 
 

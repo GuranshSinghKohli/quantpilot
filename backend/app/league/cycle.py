@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from app.graph.errors import GraphUnavailable
 from app.league.config import LeagueSettings
 from app.league.graph_seed import THEME_IDS
-from app.league.llm import TEMPERATURE, BudgetHold, LeagueLLMError, normalize_proposal_sizes
+from app.league.llm import TEMPERATURE, BudgetHold, LeagueLLMError, RunCostCap, normalize_proposal_sizes
 from app.league.llm_prices import flag_backtest_window, load_price_catalog
 from app.league.models import (
     Agent,
@@ -953,7 +953,10 @@ def _run(
         "tokens_used": spent,
         "prompt_version": prompt_version,
     }
-    first, first_error = _invoke(client, system=system, user=user, seed=seed, context=context)
+    try:
+        first, first_error = _invoke(client, system=system, user=user, seed=seed, context=context)
+    except RunCostCap:
+        return _run_budget(started, usage=[], attempts=0)
     usage: list[Usage] = []
     raw: list[dict[str, Any]] = []
     if first_error is not None and first_error.error_type != "malformed":
@@ -1066,13 +1069,22 @@ def _retry_malformed(session, **kwargs) -> Finish:
     context = dict(kwargs["context"])
     context["tokens_used"] = spent
     user = kwargs["user"] + "\nprevious_errors:\n" + json.dumps(first_rejects)
-    second, error = _invoke(
-        kwargs["client"],
-        system=kwargs["system"],
-        user=user,
-        seed=kwargs["seed"],
-        context=context,
-    )
+    try:
+        second, error = _invoke(
+            kwargs["client"],
+            system=kwargs["system"],
+            user=user,
+            seed=kwargs["seed"],
+            context=context,
+        )
+    except RunCostCap:
+        return _run_budget(
+            kwargs["started"],
+            usage=usage,
+            attempts=1,
+            first_rejects=first_rejects,
+            attempts_raw=raw,
+        )
     if error is not None:
         usage.append(_usage_from(error))
         raw.append(_raw_record(2, None, error, getattr(error, "normalized", None)))
@@ -1260,9 +1272,20 @@ def _judge(session, *, agent, batch: ProposalBatch, **kwargs) -> Finish:
         style_rule=kwargs["style_rule"],
         returns=kwargs["returns"],
     )
-    second, error = _invoke(
-        kwargs["client"], system=kwargs["system"], user=user, seed=kwargs["seed"], context=context
-    )
+    try:
+        second, error = _invoke(
+            kwargs["client"], system=kwargs["system"], user=user, seed=kwargs["seed"], context=context
+        )
+    except RunCostCap:
+        return _run_budget(
+            kwargs["started"],
+            usage=usage,
+            attempts=1,
+            shadows=shadows,
+            first_rejects=first_rejects,
+            proposals_made=len(batch.proposals),
+            attempts_raw=raw,
+        )
     if error is not None:
         usage.append(_usage_from(error))
         raw.append(_raw_record(2, None, error, getattr(error, "normalized", None)))
@@ -2056,6 +2079,19 @@ def _tradable(agent, universe, interest, graph_down, cypher, game_time, mode) ->
             continue
         kept.add(ticker)
     return kept
+
+
+def _run_budget(started, *, usage, attempts, **extra) -> Finish:
+    """The dollar cap refused the next model call. No order is written."""
+    return Finish(
+        status="failed",
+        error="run_budget",
+        attempts=attempts,
+        is_hold=False,
+        usage=list(usage),
+        latency_ms=_latency(started),
+        **extra,
+    )
 
 
 def _invoke(client, *, system, user, seed, context):

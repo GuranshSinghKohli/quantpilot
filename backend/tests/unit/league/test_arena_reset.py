@@ -358,6 +358,7 @@ def test_report_lists_rejects_style_drops_grounding_and_p50(league_session) -> N
     assert "news_not_provided=1" in report
     assert "top_rejects_by_model" in report
     assert "normalized_fields 3" in report
+    assert "run_cap_usd unset" in report
     assert "numeric_string=1" in report
     assert "percent_string=2" in report
 

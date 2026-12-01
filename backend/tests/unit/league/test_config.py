@@ -32,6 +32,7 @@ _SECTION_15 = (
     "MIN_ORDER_USD",
     "LEAGUE_CYCLES_ENABLED",
     "LEAGUE_ROSTER",
+    "LEAGUE_RUN_MAX_USD",
     "OLLAMA_BASE_URL",
     "LEAGUE_OLLAMA_TIMEOUT_SECONDS",
     "REPLAY_START_HOUR_ET",
@@ -103,6 +104,7 @@ def test_section_15_defaults(clean_env: None) -> None:
     assert settings.MIN_ORDER_USD == Decimal("5")
     assert settings.LEAGUE_CYCLES_ENABLED is True
     assert settings.LEAGUE_ROSTER == ""
+    assert settings.LEAGUE_RUN_MAX_USD == Decimal("0.50")
     assert settings.OLLAMA_BASE_URL == "http://127.0.0.1:11434"
     assert settings.LEAGUE_OLLAMA_TIMEOUT_SECONDS == 240
     assert settings.REPLAY_START_HOUR_ET == 0

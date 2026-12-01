@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -21,6 +22,8 @@ from app.league.llm import (
     HTTPResult,
     LeagueLLMClient,
     LeagueLLMError,
+    RunCostCap,
+    RunSpend,
     normalize_proposal_sizes,
     order_proposal_schema,
     tracing_enabled,
@@ -29,9 +32,11 @@ from app.league.llm_prices import (
     FLAG_NOT_DOCUMENTED,
     FLAG_OK,
     FLAG_WINDOW_BEFORE_CUTOFF,
+    PriceCatalog,
     PriceCatalogError,
     backtest_cutoff_flag,
     flag_backtest_window,
+    listed_max_usd,
     load_price_catalog,
     price_call,
     resolve_cost,
@@ -40,7 +45,7 @@ from app.league.llm_prices import (
 _SECRET = "sk-league-do-not-log"
 _HEADER = (
     "model_id,input_usd_per_mtok,output_usd_per_mtok,training_cutoff,cutoff_source,"
-    "max_tokens,provider_order,allow_fallbacks,quantizations,price_source,as_of"
+    "max_tokens,provider_order,allow_fallbacks,quantizations,price_source,as_of,seed_honored"
 )
 
 
@@ -152,6 +157,7 @@ def test_provider_is_chosen_from_the_model_id() -> None:
     assert sent.body["temperature"] == TEMPERATURE
     assert sent.body["provider"]["order"] == ["openai", "azure"]
     assert sent.body["provider"]["allow_fallbacks"] is False
+    assert sent.body["provider"]["require_parameters"] is True
     assert "quantizations" not in sent.body["provider"]
     assert sent.body["response_format"]["type"] == "json_schema"
     assert sent.headers["Authorization"] == f"Bearer {_SECRET}"
@@ -351,6 +357,7 @@ def test_openrouter_pin_is_sent_and_a_different_provider_is_recorded(caplog) -> 
     pin = script.calls[0].body["provider"]
     assert pin["order"] == ["deepinfra/turbo"]
     assert pin["allow_fallbacks"] is False
+    assert pin["require_parameters"] is True
     assert pin["quantizations"] == ["fp8"]
     assert result.served_provider == "Groq"
     assert tracer.spans[0]["served_provider"] == "Groq"
@@ -612,6 +619,24 @@ def test_checked_in_catalog_pins_cutoffs_and_output_caps() -> None:
     assert llama.quantizations == ("fp8",)
     assert llama.input_usd_per_mtok == Decimal("0.10")
     assert llama.output_usd_per_mtok == Decimal("0.32")
+    gemma = catalog.get("google/gemma-3-12b-it")
+    assert gemma is not None
+    assert gemma.training_cutoff == date(2024, 8, 31)
+    assert gemma.provider_order == ("deepinfra/bf16",)
+    assert gemma.quantizations == ("bf16",)
+    assert gemma.input_usd_per_mtok == Decimal("0.05")
+    assert gemma.output_usd_per_mtok == Decimal("0.15")
+    assert gemma.seed_honored is True
+    assert "August 2024" in gemma.cutoff_source
+    mistral = catalog.get("mistralai/mistral-small-24b-instruct-2501")
+    assert mistral is not None
+    assert mistral.training_cutoff == date(2023, 10, 1)
+    assert mistral.provider_order == ("deepinfra/fp8",)
+    assert mistral.quantizations == ("fp8",)
+    assert mistral.input_usd_per_mtok == Decimal("0.05")
+    assert mistral.output_usd_per_mtok == Decimal("0.08")
+    assert mistral.seed_honored is True
+    assert "2023-10-01" in mistral.cutoff_source
     qwen = catalog.get("ollama/qwen2.5:7b")
     assert qwen is not None
     assert qwen.input_usd_per_mtok == Decimal("0")
@@ -652,34 +677,38 @@ def test_price_file_rejects_bad_rows(tmp_path) -> None:
 
     path = tmp_path / "prices.csv"
     good = (
-        "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,openai,false,,src,2026-11-28"
+        "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,openai,false,,src,2026-11-28,true"
     )
     _wrote(path, good + "\n" + good)
     with pytest.raises(PriceCatalogError, match="duplicate"):
         load_price_catalog(path)
 
-    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,openai,true,,src,2026-11-28")
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,openai,true,,src,2026-11-28,true")
     with pytest.raises(PriceCatalogError, match="allow_fallbacks"):
         load_price_catalog(path)
 
-    _wrote(path, "openai/gpt-4o-mini,-0.15,0.60,2023-10-31,src,1024,openai,false,,src,2026-11-28")
+    _wrote(path, "openai/gpt-4o-mini,-0.15,0.60,2023-10-31,src,1024,openai,false,,src,2026-11-28,true")
     with pytest.raises(PriceCatalogError, match="negative"):
         load_price_catalog(path)
 
-    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,not-a-date,src,1024,openai,false,,src,2026-11-28")
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,not-a-date,src,1024,openai,false,,src,2026-11-28,true")
     with pytest.raises(PriceCatalogError, match="training_cutoff"):
         load_price_catalog(path)
 
-    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,0,openai,false,,src,2026-11-28")
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,0,openai,false,,src,2026-11-28,true")
     with pytest.raises(PriceCatalogError, match="max_tokens"):
         load_price_catalog(path)
 
-    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,9000,openai,false,,src,2026-11-28")
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,9000,openai,false,,src,2026-11-28,true")
     with pytest.raises(PriceCatalogError, match="max_tokens"):
         load_price_catalog(path)
 
-    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,,false,,src,2026-11-28")
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,,false,,src,2026-11-28,true")
     with pytest.raises(PriceCatalogError, match="provider"):
+        load_price_catalog(path)
+
+    _wrote(path, "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,openai,false,,src,2026-11-28,maybe")
+    with pytest.raises(PriceCatalogError, match="seed_honored"):
         load_price_catalog(path)
 
 
@@ -851,6 +880,154 @@ def test_ollama_allows_a_slow_response_and_cloud_keeps_its_timeout(monkeypatch) 
     with pytest.raises(LeagueLLMError, match="timeout"):
         _call(cloud)
     assert cloud._timeout == 30
+
+
+def test_cloud_pins_send_the_order_schema_and_record_the_seed() -> None:
+    """OpenRouter chat completions: response_format.type json_schema.
+
+    https://openrouter.ai/docs/guides/features/structured-outputs
+    The pinned endpoint lists seed, so the body carries it and the result records that.
+    """
+    pins = (
+        ("google/gemma-3-12b-it", ["deepinfra/bf16"], ["bf16"]),
+        ("mistralai/mistral-small-24b-instruct-2501", ["deepinfra/fp8"], ["fp8"]),
+    )
+    for model, order, quant in pins:
+        script = Script([_ok(content=_proposal_body(10))])
+        client, tracer = _client(model, script)
+        result = client.generate_structured(
+            system="You are a desk agent.",
+            user="Return JSON.",
+            schema=ProposalBatch,
+            prompt_name="propose",
+            prompt_version="v1",
+            context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+            seed=11,
+        )
+        body = script.calls[0].body
+        sent = body["response_format"]
+        assert sent["type"] == "json_schema"
+        assert sent["json_schema"]["name"] == "ProposalBatch"
+        assert sent["json_schema"]["strict"] is True
+        assert sent["json_schema"]["schema"] == order_proposal_schema()
+        assert body["provider"]["order"] == order
+        assert body["provider"]["allow_fallbacks"] is False
+        assert body["provider"]["require_parameters"] is True
+        assert body["provider"]["quantizations"] == quant
+        assert body["seed"] == 11
+        assert result.seed_sent is True
+        assert tracer.spans[0]["seed_sent"] is True
+
+
+def test_a_pin_that_does_not_honour_seed_does_not_receive_one() -> None:
+    catalog = load_price_catalog()
+    row = replace(catalog.get("google/gemma-3-12b-it"), seed_honored=False)
+    script = Script([_ok(content=_proposal_body(10))])
+    client, tracer = _client(
+        "google/gemma-3-12b-it",
+        script,
+        catalog=PriceCatalog((row,)),
+    )
+    result = client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=ProposalBatch,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+        seed=11,
+    )
+    assert "seed" not in script.calls[0].body
+    assert result.seed_sent is False
+    assert tracer.spans[0]["seed_sent"] is False
+
+
+def test_run_cap_refuses_the_call_and_unknown_keeps_the_listed_max() -> None:
+    row = load_price_catalog().get("google/gemma-3-12b-it")
+    ceiling = listed_max_usd(row)
+    assert ceiling > 0
+
+    blocked = Script([_ok()])
+    spend = RunSpend(ceiling - Decimal("0.00000001"))
+    client, _tracer = _client("google/gemma-3-12b-it", blocked, run_spend=spend)
+    with pytest.raises(RunCostCap):
+        _call(client)
+    assert blocked.calls == []
+    assert spend.stopped is True
+    assert spend.spent == Decimal("0")
+
+    one = Script([_ok(cost=Decimal("0.00000001"))])
+    spend = RunSpend(ceiling)
+    client, _tracer = _client("google/gemma-3-12b-it", one, run_spend=spend)
+    _call(client)
+    assert len(one.calls) == 1
+    assert spend.spent == Decimal("0.00000001")
+    again = Script([_ok()])
+    client, _tracer = _client("google/gemma-3-12b-it", again, run_spend=spend)
+    with pytest.raises(RunCostCap):
+        _call(client)
+    assert again.calls == []
+
+    timed_out = Script([TimeoutError()])
+    spend = RunSpend(ceiling)
+    client, _tracer = _client("google/gemma-3-12b-it", timed_out, run_spend=spend, max_retries=0)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert caught.value.error_type == "timeout"
+    assert len(timed_out.calls) == 1
+    assert spend.spent == ceiling
+    follow = Script([_ok()])
+    client, _tracer = _client("google/gemma-3-12b-it", follow, run_spend=spend)
+    with pytest.raises(RunCostCap):
+        _call(client)
+    assert follow.calls == []
+
+    unpriced = Script([_ok(), _ok()])
+    spend = RunSpend(Decimal("0.50"))
+    client, _tracer = _client("openai/not-a-roster-model", unpriced, run_spend=spend)
+    result = _call(client)
+    assert result.cost_status == "unknown"
+    assert spend.spent == Decimal("0.50")
+    with pytest.raises(RunCostCap):
+        _call(client)
+    assert len(unpriced.calls) == 1
+
+
+@settings(max_examples=25, deadline=None)
+@given(
+    st.integers(min_value=1, max_value=8192),
+    st.decimals(min_value=Decimal("0.01"), max_value=Decimal("0.30"), places=4, allow_nan=False, allow_infinity=False),
+    st.decimals(min_value=Decimal("0.01"), max_value=Decimal("1.20"), places=4, allow_nan=False, allow_infinity=False),
+    st.decimals(min_value=Decimal("0"), max_value=Decimal("0.50"), places=8, allow_nan=False, allow_infinity=False),
+)
+def test_unknown_cost_is_the_listed_max_and_never_zero(max_tokens, price_in, price_out, actual) -> None:
+    from app.league.llm_prices import ModelPrice
+
+    row = ModelPrice(
+        model_id="example/model",
+        input_usd_per_mtok=price_in,
+        output_usd_per_mtok=price_out,
+        training_cutoff=date(2024, 1, 1),
+        cutoff_source="test",
+        max_tokens=max_tokens,
+        provider_order=("pin",),
+        allow_fallbacks=False,
+        quantizations=(),
+        price_source="test",
+        as_of=date(2026, 11, 30),
+    )
+    reserve = listed_max_usd(row)
+    assert reserve > 0
+    spend = RunSpend(reserve)
+    spend.authorize(reserve)
+    spend.settle(reserve, None, "unknown")
+    assert spend.spent == reserve
+    with pytest.raises(RunCostCap):
+        spend.authorize(reserve)
+    known = RunSpend(reserve + actual)
+    known.authorize(reserve)
+    known.settle(reserve, actual, "priced")
+    assert known.spent == actual
 
 
 @pytest.mark.skipif(os.environ.get("LEAGUE_LLM_SMOKE") != "1", reason="set LEAGUE_LLM_SMOKE=1 to call OpenRouter")

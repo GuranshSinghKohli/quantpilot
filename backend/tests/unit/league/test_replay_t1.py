@@ -511,3 +511,31 @@ def test_a_401_on_an_optional_date_is_not_skipped(league_session) -> None:
             settings=LeagueSettings(SPLIT_LOOKBACK_DAYS=7),
             required=required_close_dates(CALENDAR, date(2026, 11, 27)),
         )
+
+
+def test_a_stopped_run_does_not_start_another_cycle() -> None:
+    from app.league.llm import RunSpend
+    from app.league.replay_t1 import _run_moment
+
+    spend = RunSpend(Decimal("0.50"))
+    spend.stopped = True
+
+    class Boom:
+        def generate_structured(self, **kwargs):
+            raise AssertionError("model call")
+
+    ran = _run_moment(
+        None,
+        kind="slot",
+        payload="2026-11-27/10:00",
+        game_time=datetime(2026, 11, 27, 15, 0, tzinfo=_NY),
+        agents=(object(), object()),
+        portfolio_ids=(object(), object()),
+        universe=None,
+        interest=None,
+        cycle_kwargs={"client": Boom()},
+        settings=LeagueSettings(),
+        calendar=None,
+        run_spend=spend,
+    )
+    assert ran == 0
