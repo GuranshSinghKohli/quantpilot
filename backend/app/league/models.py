@@ -332,6 +332,10 @@ class AgentCycle(LeagueBase):
             name="ck_agent_cycles_first_rejects_array",
         ),
         CheckConstraint(
+            "jsonb_typeof(attempts_raw) = 'array'",
+            name="ck_agent_cycles_attempts_raw_array",
+        ),
+        CheckConstraint(
             "slot_key IS NULL OR (event_id IS NULL AND char_length(slot_key) > 0)",
             name="ck_agent_cycles_slot_key",
         ),
@@ -399,6 +403,9 @@ class AgentCycle(LeagueBase):
     )
     style_dropped: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    attempts_raw: Mapped[Any] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
 
 

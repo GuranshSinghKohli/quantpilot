@@ -306,6 +306,31 @@ def test_report_lists_rejects_style_drops_grounding_and_p50(league_session) -> N
             grounding_kind="path",
         )
     )
+    first.rejection_reasons = [
+        {"ticker": "BE", "reason": "bad_size", "detail": "got 0.1, need 0.5..100 percent"}
+    ]
+    first.attempts_raw = [
+        {
+            "attempt": 1,
+            "output": "raw",
+            "normalized": [
+                {"ticker": "BE", "field": "size_pct_of_equity", "form": "percent_string"},
+                {"ticker": "BE", "field": "size_pct_of_equity", "form": "numeric_string"},
+            ],
+        }
+    ]
+    quiet.rejection_reasons = [
+        {"ticker": "EMR", "reason": "news_not_provided", "detail": "got nope, need one of n1"}
+    ]
+    quiet.attempts_raw = [
+        {
+            "attempt": 1,
+            "output": "x",
+            "normalized": [
+                {"ticker": "EMR", "field": "size_pct_of_equity", "form": "percent_string"},
+            ],
+        }
+    ]
     session.flush()
     opened = datetime(2026, 11, 27, 14, 30, tzinfo=_UTC)
     closed = datetime(2026, 11, 27, 21, 0, tzinfo=_UTC)
@@ -328,6 +353,13 @@ def test_report_lists_rejects_style_drops_grounding_and_p50(league_session) -> N
     assert "grounding_kind direct=1 path=1" in report
     assert "ollama/llama3.1:8b 72000" in report
     assert "ollama/qwen2.5:7b 1000" in report
+    assert "top_rejects_by_twin" in report
+    assert "bad_size=1 momentum_20d_negative=1" in report
+    assert "news_not_provided=1" in report
+    assert "top_rejects_by_model" in report
+    assert "normalized_fields 3" in report
+    assert "numeric_string=1" in report
+    assert "percent_string=2" in report
 
 
 def _cycle(agent, slot: str, latency: int, *, dropped: bool) -> AgentCycle:

@@ -155,6 +155,8 @@ class AgentLine:
     equity: Decimal | None = None
     attempt1: dict[str, int] = field(default_factory=dict)
     final_rejects: dict[str, int] = field(default_factory=dict)
+    reject_counts: dict[str, int] = field(default_factory=dict)
+    normalized: dict[str, int] = field(default_factory=dict)
     style_dropped: int = 0
     latencies: list[int] = field(default_factory=list)
     cycle_ids: list = field(default_factory=list)
@@ -227,6 +229,16 @@ def render_day_report(
     lines.append("rejects_final")
     for line in agent_lines:
         lines.append(f"  {_twin_label(line)} {_reason_text(line.final_rejects)}")
+    lines.append("top_rejects_by_twin")
+    for line in agent_lines:
+        lines.append(f"  {_twin_label(line)} {_top_text(line.reject_counts)}")
+    lines.append("top_rejects_by_model")
+    for model, counts in _rejects_by_model(agent_lines):
+        lines.append(f"  {model} {_top_text(counts)}")
+    total, forms = _normalized_totals(agent_lines)
+    lines.append(f"normalized_fields {total}")
+    if forms:
+        lines.append("  " + " ".join(f"{name}={count}" for name, count in sorted(forms.items())))
     lines.append(f"style_dropped {sum(line.style_dropped for line in agent_lines)}")
     lines.append(f"grounding_kind {_grounding_text(_grounding_counts(session, agent_lines))}")
     lines.append("latency_p50_ms")
@@ -276,6 +288,9 @@ def _agent_line(session, agent: Agent, portfolio_id, session_date: date, closed:
         _count_reasons(line.attempt1, cycle.first_attempt_rejects)
         _count_reasons(line.final_rejects, cycle.rejection_reasons)
         _count_reasons(line.final_rejects, cycle.drop_reasons, only=STYLE_DROPS)
+        _count_reasons(line.reject_counts, cycle.first_attempt_rejects)
+        _count_reasons(line.reject_counts, cycle.rejection_reasons)
+        _count_forms(line.normalized, cycle.attempts_raw)
         for shadow in cycle.shadow_results or []:
             if not isinstance(shadow, dict) or shadow.get("attempt") != 1:
                 continue
@@ -303,6 +318,46 @@ def _reason_text(counts: dict[str, int]) -> str:
     if not counts:
         return "none"
     return " ".join(f"{name}={count}" for name, count in sorted(counts.items()))
+
+
+def _top_text(counts: dict[str, int]) -> str:
+    if not counts:
+        return "none"
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return " ".join(f"{name}={count}" for name, count in ordered)
+
+
+def _count_forms(bucket: dict[str, int], rows) -> None:
+    if not isinstance(rows, list):
+        return
+    for record in rows:
+        if not isinstance(record, dict):
+            continue
+        forms = record.get("normalized")
+        if not isinstance(forms, list):
+            continue
+        for item in forms:
+            if not isinstance(item, dict) or not item.get("form"):
+                continue
+            form = str(item["form"])
+            bucket[form] = bucket.get(form, 0) + 1
+
+
+def _rejects_by_model(lines: list[AgentLine]) -> list[tuple[str, dict[str, int]]]:
+    merged: dict[str, dict[str, int]] = {}
+    for line in lines:
+        bucket = merged.setdefault(line.model, {})
+        for reason, count in line.reject_counts.items():
+            bucket[reason] = bucket.get(reason, 0) + count
+    return sorted(merged.items())
+
+
+def _normalized_totals(lines: list[AgentLine]) -> tuple[int, dict[str, int]]:
+    forms: dict[str, int] = {}
+    for line in lines:
+        for name, count in line.normalized.items():
+            forms[name] = forms.get(name, 0) + count
+    return sum(forms.values()), forms
 
 
 def _count_reasons(bucket: dict[str, int], rows, *, only: frozenset[str] | None = None) -> None:

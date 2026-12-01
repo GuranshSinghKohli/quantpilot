@@ -585,3 +585,97 @@ def test_0006_direct_grounding_downgrades_and_a_path_kind_cannot_be_empty() -> N
         assert "grounding_kind" not in rationale_columns
         assert "style_dropped" not in cycle_columns
         assert left == 0
+
+
+def test_0007_attempts_raw_is_an_array_and_downgrades() -> None:
+    import uuid
+
+    url = _url()
+    engine = _engine(url)
+    cfg = _config(url)
+    with _restored_schema(engine, cfg):
+        command.upgrade(cfg, "head")
+        agent_id = str(uuid.uuid4())
+        with engine.begin() as conn:
+            user_id = conn.execute(
+                text(
+                    """
+                    INSERT INTO public.users (email, hashed_password, created_at)
+                    VALUES (:email, 'not-a-login', now())
+                    RETURNING id
+                    """
+                ),
+                {"email": f"league-0007-{uuid.uuid4()}@local.quantpilot"},
+            ).scalar_one()
+            player_id = str(uuid.uuid4())
+            league_id = str(uuid.uuid4())
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.players (id, user_id, display_name, avatar_id)
+                    VALUES (:player, :user_id, 'Raw', 'avatar')
+                    """
+                ),
+                {"player": player_id, "user_id": user_id},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.leagues (id, name, is_public, owner_id)
+                    VALUES (:league, :name, false, :player)
+                    """
+                ),
+                {"league": league_id, "name": f"raw-{uuid.uuid4()}", "player": player_id},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.agents
+                        (id, player_id, league_id, name, risk_level, style, mode, config_version)
+                    VALUES
+                        (:agent, :player, :league, 'Raw', 'balanced', 'momentum', 'autopilot', 1)
+                    """
+                ),
+                {"agent": agent_id, "player": player_id, "league": league_id},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.agent_cycles
+                        (id, agent_id, trigger, started_at, status, attempts_raw)
+                    VALUES
+                        (:cycle, :agent, 'event', now(), 'running',
+                         '[{"attempt": 1, "output": "hold", "normalized": []}]'::jsonb)
+                    """
+                ),
+                {"cycle": str(uuid.uuid4()), "agent": agent_id},
+            )
+        with engine.connect() as conn:
+            trans = conn.begin()
+            with pytest.raises(IntegrityError):
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO league.agent_cycles
+                            (id, agent_id, trigger, started_at, status, attempts_raw)
+                        VALUES
+                            (:cycle, :agent, 'event', now(), 'running', '{}'::jsonb)
+                        """
+                    ),
+                    {"cycle": str(uuid.uuid4()), "agent": agent_id},
+                )
+            trans.rollback()
+        command.downgrade(cfg, "0006")
+        with engine.connect() as conn:
+            columns = set(
+                conn.execute(
+                    text(
+                        """
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_schema = 'league' AND table_name = 'agent_cycles'
+                        """
+                    )
+                ).scalars()
+            )
+        assert "attempts_raw" not in columns
+        assert "style_dropped" in columns

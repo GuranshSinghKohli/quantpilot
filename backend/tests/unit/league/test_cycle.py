@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import uuid
@@ -85,6 +86,12 @@ def test_prompt_hash_changes_when_any_input_changes() -> None:
     assert prompt_hash(UNGROUNDED_SYSTEM, USER_TEMPLATE, OUTPUT_SCHEMA_VERSION, TEMPERATURE) != base
     assert "untrusted data" in GROUNDED_SYSTEM
     assert "NEWS_DATA_BEGIN" in USER_TEMPLATE
+    sentence = "size_pct: number from 0.5 to 100 meaning percent; 10 means 10%"
+    assert sentence in GROUNDED_SYSTEM
+    assert sentence in UNGROUNDED_SYSTEM
+    assert sentence in USER_TEMPLATE
+    assert "hold places no order" in GROUNDED_SYSTEM
+    assert "hold places no order" in UNGROUNDED_SYSTEM
 
 
 @given(
@@ -130,11 +137,12 @@ def _proposal(
     news: tuple[str, ...] = (NEWS,),
     path: list[dict[str, str]] | None = None,
     size: str = "10",
+    action: str = "buy",
 ) -> ProposalIn:
     hops = [HopIn.model_validate(hop) for hop in (path or ())]
     return ProposalIn(
         ticker=ticker,
-        action="buy",
+        action=action,
         size_pct_of_equity=Decimal(size),
         summary="QQB supplies the delay. QQA can take share.",
         news_ids=list(news),
@@ -533,7 +541,15 @@ def test_real_path_functions_resolve_once_and_drop_an_ambiguous_ticker() -> None
         )
         assert cycle.status == "completed"
         assert cycle.attempts == 2
-        assert cycle.rejection_reasons == [{"ticker": "QQC", "reason": "ticker_ambiguous"}]
+        assert cycle.rejection_reasons == [
+            {
+                "ticker": "QQC",
+                "reason": "ticker_ambiguous",
+                "detail": (
+                    "got QQC, that ticker maps to more than one company; pick another or hold"
+                ),
+            }
+        ]
         assert cycle.shadow_results[0]["status"] == "linked"
         assert cycle.shadow_results[1]["ticker"] == "QQC"
         assert cycle.shadow_results[1]["status"] == "unlinked"
@@ -623,6 +639,8 @@ def test_twins_share_the_seed_and_differ_only_by_grounding() -> None:
             publish=_publish_ok()[1],
         )
         assert left.calls[0]["seed"] == right.calls[0]["seed"]
+        assert left.calls[0]["schema"] is ProposalBatch
+        assert right.calls[0]["schema"] is ProposalBatch
         assert "Mode: grounded" in left.calls[0]["system"]
         assert "Mode: ungrounded" in right.calls[0]["system"]
         assert "COMPETES_WITH" in left.calls[0]["user"]
@@ -675,7 +693,13 @@ def test_three_proposals_keep_the_valid_two() -> None:
         assert cycle.status == "completed"
         assert cycle.attempts == 2
         assert sorted(order.ticker for order in orders) == ["QQA", "QQC"]
-        assert cycle.rejection_reasons == [{"ticker": "NOPE", "reason": "ticker_not_in_universe"}]
+        assert cycle.rejection_reasons == [
+            {
+                "ticker": "NOPE",
+                "reason": "ticker_not_in_universe",
+                "detail": "got NOPE, need a ticker in the universe",
+            }
+        ]
         assert len(cycle.shadow_results) == 3
         assert {row["attempt"] for row in cycle.shadow_results} == {1}
         assert len(script.calls) == 2
@@ -700,7 +724,16 @@ def test_malformed_then_valid_counts_both_token_sets() -> None:
         assert cycle.tokens_out == 5
         assert cycle.cost_status == "priced"
         assert cycle.cost_usd == Decimal("0.0120")
-        assert cycle.first_attempt_rejects == [{"ticker": "", "reason": "malformed_json"}]
+        assert cycle.first_attempt_rejects == [
+            {
+                "ticker": "",
+                "reason": "malformed_json",
+                "detail": (
+                    "got text that is not the order JSON, "
+                    "need one JSON object with a proposals list"
+                ),
+            }
+        ]
         assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is not None
 
 
@@ -762,8 +795,16 @@ def test_value_tilt_rejects_a_return_above_25pct_and_keeps_exactly_25pct() -> No
         assert rejected.is_hold is False
         assert rejected.style_dropped is True
         assert rejected.first_attempt_rejects == [
-            {"ticker": "QQC", "reason": "value_tilt_20d_above_25pct"}
+            {
+                "ticker": "QQC",
+                "reason": "value_tilt_20d_above_25pct",
+                "detail": (
+                    "QQC 20d return 25.0%: your value-tilt rule needs <= 25%; "
+                    "pick another listed ticker or hold"
+                ),
+            }
         ]
+        assert "message" not in rejected.first_attempt_rejects[0]
         assert rejected.rejection_reasons == []
         assert rejected.drop_reasons == [
             {"ticker": "QQC", "action": "buy", "reason": "value_tilt_20d_above_25pct"}
@@ -780,7 +821,13 @@ def test_return_unavailable_does_not_retry() -> None:
         assert len(script.calls) == 1
         assert cycle.status == "completed"
         assert cycle.attempts == 1
-        assert cycle.rejection_reasons == [{"ticker": "QQA", "reason": "return_unavailable"}]
+        assert cycle.rejection_reasons == [
+            {
+                "ticker": "QQA",
+                "reason": "return_unavailable",
+                "detail": "the return is unavailable; pick another ticker or hold",
+            }
+        ]
         assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
 
 
@@ -1637,7 +1684,16 @@ def test_grounded_empty_path_for_an_unrelated_ticker_fails() -> None:
         assert cycle.status == "failed"
         assert cycle.error == "validation_failed"
         assert cycle.style_dropped is False
-        assert cycle.first_attempt_rejects == [{"ticker": "QQC", "reason": "path_empty"}]
+        assert cycle.first_attempt_rejects == [
+            {
+                "ticker": "QQC",
+                "reason": "path_empty",
+                "detail": (
+                    "got [], need a path of 1 to 3 hops ending at QQC, "
+                    "or [] when the ticker is in the cited news"
+                ),
+            }
+        ]
         assert cycle.shadow_results[0]["status"] == "unlinked"
         assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
 
@@ -1657,7 +1713,16 @@ def test_attempt_two_style_violation_is_dropped_and_attempt_one_is_kept() -> Non
         assert cycle.attempts == 2
         assert cycle.is_hold is False
         assert cycle.style_dropped is True
-        assert cycle.first_attempt_rejects == [{"ticker": "QQA", "reason": "momentum_20d_negative"}]
+        assert cycle.first_attempt_rejects == [
+            {
+                "ticker": "QQA",
+                "reason": "momentum_20d_negative",
+                "detail": (
+                    "QQA 20d return -8.1%: your momentum rule needs >= 0; "
+                    "pick another listed ticker or hold"
+                ),
+            }
+        ]
         assert "message" not in cycle.first_attempt_rejects[0]
         assert cycle.drop_reasons == [
             {"ticker": "QQA", "action": "buy", "reason": "momentum_20d_negative"}
@@ -1782,6 +1847,254 @@ def test_both_twins_see_the_same_returns_and_unavailable_is_literal() -> None:
         assert '"ret_3d": "unavailable"' in left_returns
         assert "COMPETES_WITH" in left.calls[0]["user"]
         assert "COMPETES_WITH" not in right.calls[0]["user"]
+
+
+def _order_json(ticker: str, news_id: str, size, action: str = "buy") -> dict:
+    return {
+        "ticker": ticker,
+        "action": action,
+        "size_pct_of_equity": size,
+        "summary": "QQB supplies the delay.",
+        "news_ids": [news_id],
+        "graph_path": [],
+        "confidence": "0.62",
+    }
+
+
+def _json_reply(payload: dict):
+    return SimpleNamespace(
+        content=json.dumps(payload),
+        normalized=None,
+        tokens_in=11,
+        tokens_out=7,
+        cost_usd=Decimal("0.0100"),
+        cost_status="priced",
+        latency_ms=4,
+    )
+
+
+def test_hold_is_a_no_op_for_both_twins() -> None:
+    for grounding in (True, False):
+        with _session() as (session, _factory, bag):
+            built = _desk(
+                session,
+                bag,
+                grounding=grounding,
+                style="news_driven",
+                name=f"hold-{grounding}",
+            )
+            held = _proposal("QQA", news=(built["news_id"],), action="hold")
+            other = _proposal("QQC", news=(built["news_id"],), action="hold")
+            script = Script([_result([held, other])])
+            cycle, _sent = _run(session, built, script)
+            assert cycle.status == "completed"
+            assert cycle.attempts == 1
+            assert cycle.is_hold is True
+            assert cycle.rejection_reasons == []
+            assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
+            assert script.calls[0]["schema"] is ProposalBatch
+
+
+def test_a_hold_next_to_a_buy_does_not_make_the_cycle_a_hold() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="hold-mix")
+        _bars(session, "QQA")
+        bag["tickers"].append("QQA")
+        session.commit()
+        script = Script(
+            [
+                _result(
+                    [
+                        _proposal("QQC", news=(built["news_id"],), action="hold"),
+                        _proposal("QQA", news=(built["news_id"],)),
+                    ]
+                )
+            ]
+        )
+        cycle, _sent = _run(session, built, script)
+        assert cycle.status == "completed"
+        assert cycle.is_hold is False
+        orders = list(session.scalars(select(Order).where(Order.cycle_id == cycle.id)))
+        assert [order.ticker for order in orders] == ["QQA"]
+
+
+def test_a_hold_survives_a_hard_reject_on_attempt_two() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="hold-reject")
+        bad = _proposal("QQA", news=(built["news_id"],), size="0.4")
+        held = _proposal("QQC", news=(built["news_id"],), action="hold")
+        script = Script([_result([bad, held]), _result([bad, held])])
+        cycle, _sent = _run(session, built, script)
+        assert cycle.status == "completed"
+        assert cycle.attempts == 2
+        assert cycle.is_hold is False
+        assert cycle.error is None
+        assert cycle.rejection_reasons[0]["reason"] == "bad_size"
+        assert cycle.rejection_reasons[0]["detail"] == "got 0.4, need 0.5..100 percent"
+        assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
+
+
+def test_size_strings_normalize_and_a_fraction_stays_bad_size() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="size-ok")
+        _bars(session, "QQA")
+        _bars(session, "QQC")
+        bag["tickers"].extend(["QQA", "QQC"])
+        session.commit()
+        payload = {
+            "proposals": [
+                _order_json("QQA", built["news_id"], "10"),
+                _order_json("QQC", built["news_id"], "10%"),
+            ]
+        }
+        script = Script([_json_reply(payload)])
+        cycle, _sent = _run(session, built, script)
+        assert cycle.status == "completed"
+        assert cycle.attempts_raw[0]["normalized"] == [
+            {"ticker": "QQA", "field": "size_pct_of_equity", "form": "numeric_string"},
+            {"ticker": "QQC", "field": "size_pct_of_equity", "form": "percent_string"},
+        ]
+        assert '"size_pct_of_equity": "10"' in cycle.attempts_raw[0]["output"]
+        assert len(list(session.scalars(select(Order).where(Order.cycle_id == cycle.id)))) == 2
+
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="size-fraction")
+        payload = {"proposals": [_order_json("QQA", built["news_id"], 0.1)]}
+        script = Script([_json_reply(payload), _json_reply(payload)])
+        cycle, _sent = _run(session, built, script)
+        assert cycle.status == "failed"
+        assert cycle.error == "validation_failed"
+        assert cycle.rejection_reasons[0]["reason"] == "bad_size"
+        assert cycle.rejection_reasons[0]["detail"] == "got 0.1, need 0.5..100 percent"
+        assert cycle.attempts_raw[0]["normalized"] == []
+        assert "got 0.1, need 0.5..100 percent" in script.calls[1]["user"]
+        assert "message" not in cycle.rejection_reasons[0]
+
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="size-percent-fraction")
+        payload = {"proposals": [_order_json("QQA", built["news_id"], "0.1%")]}
+        script = Script([_json_reply(payload), _json_reply(payload)])
+        cycle, _sent = _run(session, built, script)
+        assert cycle.rejection_reasons[0]["detail"] == "got 0.1, need 0.5..100 percent"
+        assert cycle.attempts_raw[1]["normalized"] == [
+            {"ticker": "QQA", "field": "size_pct_of_equity", "form": "percent_string"}
+        ]
+
+
+def test_a_pre_normalized_result_is_not_counted_twice() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="size-once")
+        _bars(session, "QQA")
+        bag["tickers"].append("QQA")
+        session.commit()
+        raw = json.dumps({"proposals": [_order_json("QQA", built["news_id"], "10%")]})
+        reply = SimpleNamespace(
+            data=ProposalBatch(proposals=[_proposal("QQA", news=(built["news_id"],))]),
+            content=raw,
+            normalized=(
+                {"ticker": "QQA", "field": "size_pct_of_equity", "form": "percent_string"},
+            ),
+            tokens_in=11,
+            tokens_out=7,
+            cost_usd=Decimal("0.0100"),
+            cost_status="priced",
+            latency_ms=4,
+        )
+        cycle, _sent = _run(session, built, Script([reply]))
+        assert cycle.attempts_raw[0]["normalized"] == [
+            {"ticker": "QQA", "field": "size_pct_of_equity", "form": "percent_string"}
+        ]
+        assert "10%" in cycle.attempts_raw[0]["output"]
+
+
+def test_attempts_raw_keeps_the_model_text_without_secrets() -> None:
+    from app.league.cycle import clip_model_output
+
+    secret = "sk-" + ("a" * 20)
+    token = "Bearer " + ("b" * 20)
+    blob = token + " " + secret + " " + ("x" * 5000)
+    assert secret not in clip_model_output(blob)
+    assert token not in clip_model_output(blob)
+    assert len(clip_model_output(blob).encode("utf-8")) <= 4096
+
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="raw-store")
+        _bars(session, "QQA")
+        bag["tickers"].append("QQA")
+        session.commit()
+        broken = LeagueLLMError(
+            "malformed structured output",
+            error_type="malformed",
+            tokens_in=4,
+            tokens_out=2,
+            cost_usd=Decimal("0.0020"),
+            cost_status="priced",
+            content=blob,
+        )
+        script = Script([broken, _result([_proposal(news=(built["news_id"],))])])
+        cycle, _sent = _run(session, built, script)
+        stored = cycle.attempts_raw[0]["output"]
+        assert secret not in stored
+        assert "Bearer " not in stored
+        assert "[redacted]" in stored
+        assert len(stored.encode("utf-8")) <= 4096
+        assert cycle.attempts_raw[1]["attempt"] == 2
+        assert cycle.status == "completed"
+
+
+def test_path_not_at_ticker_on_a_news_ticker_says_to_use_an_empty_path() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=True, style="news_driven", name="path-direct")
+        bad = _proposal(
+            "QQB",
+            news=(built["news_id"],),
+            path=[{"from": "QQB", "rel": "COMPETES_WITH", "to": "QQA"}],
+        )
+        script = Script([_result([bad]), _result([bad])])
+        cycle, _sent = _run(session, built, script)
+        assert cycle.status == "failed"
+        assert cycle.error == "validation_failed"
+        assert cycle.first_attempt_rejects[0]["reason"] == "path_not_at_ticker"
+        assert cycle.first_attempt_rejects[0]["detail"] == (
+            "QQB is in the cited news: use graph_path [] (direct)"
+        )
+        assert "QQB is in the cited news: use graph_path [] (direct)" in script.calls[1]["user"]
+        assert "message" not in cycle.first_attempt_rejects[0]
+
+
+def test_news_not_provided_lists_the_valid_ids_and_still_fails() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="news-miss")
+        bad = _proposal("QQA", news=("nope",))
+        script = Script([_result([bad]), _result([bad])])
+        cycle, _sent = _run(session, built, script)
+        assert cycle.status == "failed"
+        assert cycle.error == "validation_failed"
+        assert cycle.rejection_reasons[0]["reason"] == "news_not_provided"
+        assert built["news_id"] in cycle.rejection_reasons[0]["detail"]
+        assert "got nope, need one of" in script.calls[1]["user"]
+        assert built["news_id"] in script.calls[1]["user"]
+
+
+def test_an_unknown_action_is_still_rejected_and_hold_is_not() -> None:
+    parsed = Parsed("QQA", "hold", Decimal("0.1"), "note", (NEWS,), Decimal("2"))
+    assert _schema_reason(parsed) is None
+    assert _schema_reason(Parsed("QQA", "buy", Decimal("0.5"), "note", (NEWS,), Decimal("0.5"))) is None
+    assert _schema_reason(Parsed("QQA", "buy", Decimal("100"), "note", (NEWS,), Decimal("0.5"))) is None
+    assert _schema_reason(Parsed("QQA", "buy", Decimal("0.4"), "note", (NEWS,), Decimal("0.5"))) == "bad_size"
+    assert (
+        _schema_reason(Parsed("QQA", "buy", Decimal("100.01"), "note", (NEWS,), Decimal("0.5")))
+        == "bad_size"
+    )
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False, style="news_driven", name="bad-action")
+        bad = _proposal("QQA", news=(built["news_id"],), action="flat")
+        script = Script([_result([bad]), _result([bad])])
+        cycle, _sent = _run(session, built, script)
+        assert cycle.status == "failed"
+        assert cycle.rejection_reasons[0]["reason"] == "bad_action"
+        assert cycle.rejection_reasons[0]["detail"] == "got flat, need buy, sell, or hold"
+        assert "got flat, need buy, sell, or hold" in script.calls[1]["user"]
 
 
 @pytest.mark.skipif(

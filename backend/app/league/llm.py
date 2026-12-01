@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from urllib.parse import urlsplit
 from dataclasses import dataclass
@@ -52,6 +53,8 @@ class LeagueLLMError(RuntimeError):
         tokens_out: int = 0,
         cost_usd: Decimal | None = None,
         cost_status: str = "unknown",
+        content: str | None = None,
+        normalized: list | None = None,
     ):
         super().__init__(message)
         self.retryable = retryable
@@ -60,6 +63,8 @@ class LeagueLLMError(RuntimeError):
         self.tokens_out = tokens_out
         self.cost_usd = cost_usd
         self.cost_status = cost_status
+        self.content = content
+        self.normalized = list(normalized or [])
 
 
 class BudgetHold(Exception):
@@ -101,6 +106,8 @@ class LeagueLLMResult:
     retries: int
     served_provider: str
     max_tokens: int
+    content: str = ""
+    normalized: tuple = ()
 
 
 Transport = Callable[[Outbound], HTTPResult]
@@ -452,9 +459,17 @@ def _body(
 
 
 def _response_format(schema: Type[BaseModel]) -> dict[str, Any]:
-    raw = schema.model_json_schema()
-    raw.pop("title", None)
-    raw.setdefault("additionalProperties", False)
+    # Ollama's OpenAI-compatible POST /v1/chat/completions accepts response_format.
+    # https://docs.ollama.com/api/openai-compatibility
+    # type=json_schema copies json_schema.schema onto the native format field.
+    # https://docs.ollama.com/capabilities/structured-outputs
+    # The client stays on /v1/chat/completions. Both twins send this same object.
+    if schema.__name__ == "ProposalBatch":
+        raw = order_proposal_schema()
+    else:
+        raw = schema.model_json_schema()
+        raw.pop("title", None)
+        raw.setdefault("additionalProperties", False)
     return {
         "type": "json_schema",
         "json_schema": {
@@ -463,6 +478,93 @@ def _response_format(schema: Type[BaseModel]) -> dict[str, Any]:
             "schema": raw,
         },
     }
+
+
+def order_proposal_schema() -> dict[str, Any]:
+    """Wire schema for an order batch. The parser stays looser than this grammar."""
+    hop = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "from": {"type": "string"},
+            "rel": {"type": "string"},
+            "to": {"type": "string"},
+        },
+        "required": ["from", "rel", "to"],
+    }
+    proposal = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "ticker": {"type": "string"},
+            "action": {"type": "string", "enum": ["buy", "sell", "hold"]},
+            "size_pct_of_equity": {"type": "number", "minimum": 0.5, "maximum": 100},
+            "summary": {"type": "string", "maxLength": 280},
+            "news_ids": {"type": "array", "items": {"type": "string"}},
+            "graph_path": {"type": "array", "items": hop},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        },
+        "required": [
+            "ticker",
+            "action",
+            "size_pct_of_equity",
+            "summary",
+            "news_ids",
+            "graph_path",
+            "confidence",
+        ],
+    }
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "proposals": {"type": "array", "items": proposal},
+        },
+        "required": ["proposals"],
+    }
+
+
+_SIZE_NUMBER = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*$")
+_SIZE_PERCENT = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*$")
+
+
+def normalize_proposal_sizes(payload: Any) -> list[dict[str, str]]:
+    """Rewrite only an unambiguous size string. ``10`` and ``10%`` become 10.
+
+    ``0.1`` is left alone. ``+10``, words, and scientific notation are cleared
+    so the batch fails as malformed instead of being re-read as a percent.
+    """
+    found: list[dict[str, str]] = []
+    if not isinstance(payload, dict):
+        return found
+    proposals = payload.get("proposals")
+    if not isinstance(proposals, list):
+        return found
+    for item in proposals:
+        if not isinstance(item, dict):
+            continue
+        raw = item.get("size_pct_of_equity")
+        if not isinstance(raw, str):
+            continue
+        percent = _SIZE_PERCENT.fullmatch(raw)
+        number = _SIZE_NUMBER.fullmatch(raw)
+        if percent is not None:
+            item["size_pct_of_equity"] = Decimal(percent.group(1))
+            form = "percent_string"
+        elif number is not None:
+            item["size_pct_of_equity"] = Decimal(number.group(1))
+            form = "numeric_string"
+        else:
+            item["size_pct_of_equity"] = None
+            continue
+        found.append(
+            {
+                "ticker": str(item.get("ticker") or ""),
+                "field": "size_pct_of_equity",
+                "form": form,
+            }
+        )
+    return found
 
 
 def _refuse_remote_ollama(base: str) -> None:
@@ -532,7 +634,13 @@ def _measured_usage(payload: dict[str, Any], row: Any) -> tuple[int, int, Decima
     return tokens_in, tokens_out, cost_usd, cost_status
 
 
-def _malformed(payload: dict[str, Any], row: Any) -> LeagueLLMError:
+def _malformed(
+    payload: dict[str, Any],
+    row: Any,
+    *,
+    content: str | None = None,
+    normalized: list | None = None,
+) -> LeagueLLMError:
     tokens_in, tokens_out, cost_usd, cost_status = _measured_usage(payload, row)
     return LeagueLLMError(
         "malformed structured output",
@@ -542,6 +650,8 @@ def _malformed(payload: dict[str, Any], row: Any) -> LeagueLLMError:
         tokens_out=tokens_out,
         cost_usd=cost_usd,
         cost_status=cost_status,
+        content=content,
+        normalized=normalized,
     )
 
 
@@ -563,12 +673,17 @@ def _parse_success(
     message = choices[0].get("message") if isinstance(choices[0], dict) else None
     content = message.get("content") if isinstance(message, dict) else None
     if not isinstance(content, str) or not content.strip():
-        raise _malformed(payload, row)
+        raise _malformed(payload, row, content=content if isinstance(content, str) else None)
+    normalized: list[dict[str, str]] = []
     try:
-        parsed = json.loads(content)
+        if schema.__name__ == "ProposalBatch":
+            parsed = json.loads(content, parse_float=Decimal)
+            normalized = normalize_proposal_sizes(parsed)
+        else:
+            parsed = json.loads(content)
         data = schema.model_validate(parsed)
     except (json.JSONDecodeError, ValidationError) as exc:
-        raise _malformed(payload, row) from exc
+        raise _malformed(payload, row, content=content, normalized=normalized) from exc
     usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
     tokens_in = _usage_int(usage, "prompt_tokens", "input_tokens")
     tokens_out = _usage_int(usage, "completion_tokens", "output_tokens")
@@ -589,6 +704,8 @@ def _parse_success(
         retries=retries,
         served_provider=served_provider,
         max_tokens=max_tokens,
+        content=content,
+        normalized=tuple(normalized),
     )
 
 

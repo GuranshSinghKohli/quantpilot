@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import date
@@ -13,12 +14,15 @@ from hypothesis import strategies as st
 from pydantic import BaseModel
 
 from app.league.arena import UnconfiguredModel
+from app.league.cycle import ProposalBatch
 from app.league.llm import (
     TEMPERATURE,
     BudgetHold,
     HTTPResult,
     LeagueLLMClient,
     LeagueLLMError,
+    normalize_proposal_sizes,
+    order_proposal_schema,
     tracing_enabled,
 )
 from app.league.llm_prices import (
@@ -168,6 +172,134 @@ def test_provider_is_chosen_from_the_model_id() -> None:
     assert result.cost_status == "unknown"
     assert result.cost_usd is None
     assert result.max_tokens == 1024
+
+
+def _proposal_body(size) -> str:
+    return json.dumps(
+        {
+            "proposals": [
+                {
+                    "ticker": "BE",
+                    "action": "buy",
+                    "size_pct_of_equity": size,
+                    "summary": "note",
+                    "news_ids": ["n1"],
+                    "graph_path": [],
+                    "confidence": 0.5,
+                }
+            ]
+        }
+    )
+
+
+def test_only_plain_numeric_and_percent_strings_are_normalized() -> None:
+    payload = {
+        "proposals": [
+            {"ticker": "BE", "size_pct_of_equity": "10"},
+            {"ticker": "EMR", "size_pct_of_equity": " 10% "},
+            {"ticker": "QQA", "size_pct_of_equity": 0.1},
+            {"ticker": "QQB", "size_pct_of_equity": "1e1"},
+            {"ticker": "QQC", "size_pct_of_equity": "+10"},
+            {"ticker": "QQD", "size_pct_of_equity": "ten"},
+        ]
+    }
+    forms = normalize_proposal_sizes(payload)
+    assert forms == [
+        {"ticker": "BE", "field": "size_pct_of_equity", "form": "numeric_string"},
+        {"ticker": "EMR", "field": "size_pct_of_equity", "form": "percent_string"},
+    ]
+    assert payload["proposals"][0]["size_pct_of_equity"] == Decimal("10")
+    assert payload["proposals"][1]["size_pct_of_equity"] == Decimal("10")
+    assert payload["proposals"][2]["size_pct_of_equity"] == 0.1
+    assert payload["proposals"][3]["size_pct_of_equity"] is None
+    assert payload["proposals"][4]["size_pct_of_equity"] is None
+    assert payload["proposals"][5]["size_pct_of_equity"] is None
+
+
+def test_ollama_sends_the_same_order_schema_on_the_chat_completions_endpoint() -> None:
+    left = order_proposal_schema()
+    right = order_proposal_schema()
+    assert left == right
+    action = left["properties"]["proposals"]["items"]["properties"]["action"]
+    size = left["properties"]["proposals"]["items"]["properties"]["size_pct_of_equity"]
+    assert action["enum"] == ["buy", "sell", "hold"]
+    assert size["minimum"] == 0.5
+    assert size["maximum"] == 100
+
+    first = Script([_ok(provider="ollama", content='{"proposals":[]}')])
+    client, _tracer = _client("ollama:llama3.1", first, keys={})
+    client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=ProposalBatch,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+    )
+    body = first.calls[0].body
+    assert first.calls[0].url == "http://127.0.0.1:11434/v1/chat/completions"
+    sent = body["response_format"]["json_schema"]["schema"]
+    assert sent == left
+    assert body["response_format"]["json_schema"]["name"] == "ProposalBatch"
+
+    second = Script([_ok(provider="ollama", content='{"proposals":[]}')])
+    other, _tracer = _client("ollama:qwen2.5:7b", second, keys={})
+    other.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=ProposalBatch,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-2", "agent_id": "agent-2", "tokens_used": 0},
+    )
+    assert second.calls[0].body["response_format"]["json_schema"]["schema"] == sent
+
+
+def test_the_client_normalizes_a_percent_string_and_keeps_raw_text() -> None:
+    content = _proposal_body("10%")
+    script = Script([_ok(provider="ollama", content=content)])
+    client, _tracer = _client("ollama:llama3.1", script, keys={})
+    result = client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=ProposalBatch,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+    )
+    assert result.data.proposals[0].size_pct_of_equity == Decimal("10")
+    assert result.normalized == (
+        {"ticker": "BE", "field": "size_pct_of_equity", "form": "percent_string"},
+    )
+    assert result.content == content
+
+    fraction = _proposal_body(0.1)
+    kept = Script([_ok(provider="ollama", content=fraction)])
+    client, _tracer = _client("ollama:llama3.1", kept, keys={})
+    parsed = client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=ProposalBatch,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+    )
+    assert parsed.data.proposals[0].size_pct_of_equity == Decimal("0.1")
+    assert parsed.normalized == ()
+
+    broken = Script([_ok(provider="ollama", content=_proposal_body("1e1"))])
+    client, _tracer = _client("ollama:llama3.1", broken, keys={})
+    with pytest.raises(LeagueLLMError) as caught:
+        client.generate_structured(
+            system="You are a desk agent.",
+            user="Return JSON.",
+            schema=ProposalBatch,
+            prompt_name="propose",
+            prompt_version="v1",
+            context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+        )
+    assert caught.value.error_type == "malformed"
+    assert caught.value.content == _proposal_body("1e1")
 
 
 def test_seed_is_sent_when_the_provider_accepts_it() -> None:
