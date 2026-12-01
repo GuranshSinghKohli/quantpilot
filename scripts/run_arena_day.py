@@ -8,9 +8,13 @@ use quantpilot_test. Any other database is refused. Dry-run does not open Neo4j.
 The free roster also requires Ollama already listening, then warms each local
 model once. This script does not start ``ollama serve``.
 
+``--experiment`` names the books this run writes. A second experiment on the
+same date gets its own twelve portfolios. A Week 3 batch runner passes the
+same flag for every session in the window.
+
 Example:
-  backend/.venv/bin/python scripts/run_arena_day.py --roster free
-  backend/.venv/bin/python scripts/run_arena_day.py --date 2026-11-20 --dry-run
+  backend/.venv/bin/python scripts/run_arena_day.py --experiment cloud-pilot --roster cloud
+  backend/.venv/bin/python scripts/run_arena_day.py --experiment local-2026-11-27 --date 2026-11-20 --dry-run
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from app.league.arena_day import (  # noqa: E402
     assert_connected_database,
     ensure_roster,
     render_day_report,
+    require_experiment_id,
 )
 from app.league.config import LeagueSettings  # noqa: E402
 from app.league.cycle import ProposalBatch  # noqa: E402
@@ -93,6 +98,7 @@ class _ByAgent:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run one arena session as a T+1 replay.")
+    parser.add_argument("--experiment", required=True, help="Book label, for example cloud-pilot.")
     parser.add_argument("--date", help="YYYY-MM-DD. Default: previous completed XNYS session.")
     parser.add_argument("--roster", choices=("free", "default", "cloud"), default="default")
     parser.add_argument("--dry-run", action="store_true", help="Fake LLM. No Massive calls.")
@@ -101,6 +107,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    try:
+        experiment_id = require_experiment_id(args.experiment)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     now = datetime.now(timezone.utc)
     calendar = XNYSCalendar()
     if args.date:
@@ -153,7 +164,13 @@ def main(argv: list[str] | None = None) -> int:
             warm_ollama_models(models, lambda model: LeagueLLMClient(model))
         session = SessionLocal()
         assert_connected_database(session, expected)
-        books = ensure_roster(session, rows, now=now, starting_cash=desk.STARTING_CASH)
+        books = ensure_roster(
+            session,
+            rows,
+            now=now,
+            starting_cash=desk.STARTING_CASH,
+            experiment_id=experiment_id,
+        )
         spend = RunSpend(desk.LEAGUE_RUN_MAX_USD)
         if args.dry_run:
             market = _DryMarket()
@@ -207,6 +224,7 @@ def main(argv: list[str] | None = None) -> int:
                 roster=args.roster,
                 dry_run=args.dry_run,
                 database=expected,
+                experiment_id=experiment_id,
             ),
             end="",
         )

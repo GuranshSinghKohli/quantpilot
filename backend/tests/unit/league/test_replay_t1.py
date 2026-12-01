@@ -296,8 +296,13 @@ def _early_data(message: str = "HTTP 403: today's data before end of day") -> Pe
 class _Grouped:
     """Records grouped calls. ``refuse`` maps a session date inside the path to an exception."""
 
-    def __init__(self, refuse: dict[str, BaseException] | None = None) -> None:
+    def __init__(
+        self,
+        refuse: dict[str, BaseException] | None = None,
+        bodies: dict[str, dict] | None = None,
+    ) -> None:
         self.refuse = {} if refuse is None else refuse
+        self.bodies = {} if bodies is None else bodies
         self.calls: list[tuple[str, str]] = []
 
     def get_json(self, target, params=None, *, operation):
@@ -307,6 +312,9 @@ class _Grouped:
             for day, exc in self.refuse.items():
                 if day in str(target):
                     raise exc
+            for day, body in self.bodies.items():
+                if day in str(target):
+                    return body, {}
             return {"status": "OK", "adjusted": False, "results": []}, {}
         if operation == "league.splits":
             return {"status": "OK", "results": []}, {}
@@ -511,6 +519,78 @@ def test_a_401_on_an_optional_date_is_not_skipped(league_session) -> None:
             settings=LeagueSettings(SPLIT_LOOKBACK_DAYS=7),
             required=required_close_dates(CALENDAR, date(2026, 11, 27)),
         )
+
+
+def _delayed_body() -> dict:
+    return {
+        "status": "DELAYED",
+        "request_id": "req-9",
+        "apiKey": "do-not-print",
+        "adjusted": False,
+        "results": [{"T": "QQA", "c": 10}],
+    }
+
+
+def test_an_optional_non_ok_status_is_skipped_and_the_replay_continues() -> None:
+    with _session() as (session, _factory, bag):
+        client = _Grouped(bodies={"2026-11-30": _delayed_body()})
+        built, report = _replay(
+            session,
+            bag,
+            datetime(2026, 12, 1, 0, 31, tzinfo=_NY),
+            client,
+            on=date(2026, 11, 27),
+        )
+        assert report.skipped_not_available == 1
+        assert report.skipped == ((date(2026, 11, 30), "DELAYED"),)
+        assert report.cycles == 2
+        stored = session.scalar(
+            select(DailyClose).where(
+                DailyClose.ticker == "QQA",
+                DailyClose.session_date == date(2026, 11, 30),
+            )
+        )
+        assert stored is None
+        opened, closed = CALENDAR.session_bounds(date(2026, 11, 27))
+        text = render_day_report(
+            session,
+            [(built["agent"], built["portfolio"])],
+            session_date=date(2026, 11, 27),
+            opened=opened,
+            closed=closed,
+            replay=report,
+            wall_seconds=0.1,
+            roster="free",
+            dry_run=True,
+            database="quantpilot_test",
+        )
+        assert "skipped_not_available 1" in text
+        assert "2026-11-30 DELAYED" in text
+        assert "do-not-print" not in text
+
+
+def test_a_required_non_ok_status_stops_the_run_and_names_the_status() -> None:
+    with _session() as (session, _factory, bag):
+        client = _Grouped(bodies={"2026-11-27": _delayed_body()})
+        with pytest.raises(MarketDataUnavailable, match="2026-11-27") as raised:
+            _replay(
+                session,
+                bag,
+                datetime(2026, 11, 30, 18, 6, tzinfo=_NY),
+                client,
+                on=date(2026, 11, 27),
+            )
+        message = str(raised.value)
+        assert "DELAYED" in message
+        assert "req-9" in message
+        assert "do-not-print" not in message
+        stored = session.scalar(
+            select(DailyClose).where(
+                DailyClose.ticker == "QQA",
+                DailyClose.session_date == date(2026, 11, 27),
+            )
+        )
+        assert stored is None
 
 
 def test_a_stopped_run_does_not_start_another_cycle() -> None:

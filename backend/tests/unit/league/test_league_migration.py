@@ -679,3 +679,144 @@ def test_0007_attempts_raw_is_an_array_and_downgrades() -> None:
             )
         assert "attempts_raw" not in columns
         assert "style_dropped" in columns
+
+
+def test_0008_experiments_are_separate_and_downgrade_keeps_legacy() -> None:
+    import uuid
+
+    url = _url()
+    engine = _engine(url)
+    cfg = _config(url)
+    with _restored_schema(engine, cfg):
+        command.upgrade(cfg, "head")
+        legacy_id = str(uuid.uuid4())
+        cloud_id = str(uuid.uuid4())
+        with engine.begin() as conn:
+            user_id = conn.execute(
+                text(
+                    """
+                    INSERT INTO public.users (email, hashed_password, created_at)
+                    VALUES (:email, 'not-a-login', now())
+                    RETURNING id
+                    """
+                ),
+                {"email": f"league-0008-{uuid.uuid4()}@local.quantpilot"},
+            ).scalar_one()
+            player_id = str(uuid.uuid4())
+            league_id = str(uuid.uuid4())
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.players (id, user_id, display_name, avatar_id)
+                    VALUES (:player, :user_id, 'Raw', 'avatar')
+                    """
+                ),
+                {"player": player_id, "user_id": user_id},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.leagues (id, name, is_public, owner_id)
+                    VALUES (:league, :name, false, :player)
+                    """
+                ),
+                {"league": league_id, "name": f"raw-{uuid.uuid4()}", "player": player_id},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.agents
+                        (id, player_id, league_id, name, risk_level, style, mode, config_version)
+                    VALUES
+                        (:agent, :player, :league, 'Twin', 'balanced', 'momentum', 'autopilot', 1)
+                    """
+                ),
+                {"agent": legacy_id, "player": player_id, "league": league_id},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.agents
+                        (id, player_id, league_id, name, risk_level, style, mode,
+                         config_version, experiment_id)
+                    VALUES
+                        (:agent, :player, :league, 'Twin', 'balanced', 'momentum', 'autopilot',
+                         1, 'cloud-pilot')
+                    """
+                ),
+                {"agent": cloud_id, "player": player_id, "league": league_id},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO league.agent_cycles
+                        (id, agent_id, trigger, started_at, status, experiment_id)
+                    VALUES
+                        (:cycle, :agent, 'scheduled', now(), 'completed', 'cloud-pilot')
+                    """
+                ),
+                {"cycle": str(uuid.uuid4()), "agent": cloud_id},
+            )
+            stored = conn.execute(
+                text("SELECT experiment_id FROM league.agents WHERE id = :agent"),
+                {"agent": legacy_id},
+            ).scalar_one()
+            assert stored == "legacy"
+        with engine.connect() as conn:
+            trans = conn.begin()
+            with pytest.raises(IntegrityError):
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO league.agents
+                            (id, player_id, league_id, name, risk_level, style, mode,
+                             config_version, experiment_id)
+                        VALUES
+                            (:agent, :player, :league, 'Bad', 'balanced', 'momentum',
+                             'autopilot', 1, '')
+                        """
+                    ),
+                    {
+                        "agent": str(uuid.uuid4()),
+                        "player": player_id,
+                        "league": league_id,
+                    },
+                )
+            trans.rollback()
+        command.downgrade(cfg, "0007")
+        with engine.connect() as conn:
+            columns = set(
+                conn.execute(
+                    text(
+                        """
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_schema = 'league' AND table_name = 'agents'
+                        """
+                    )
+                ).scalars()
+            )
+            names = set(
+                conn.execute(
+                    text("SELECT name FROM league.agents WHERE league_id = :league"),
+                    {"league": league_id},
+                ).scalars()
+            )
+            unique = set(
+                conn.execute(
+                    text(
+                        """
+                        SELECT conname FROM pg_constraint
+                        WHERE conrelid = 'league.agents'::regclass AND contype = 'u'
+                        """
+                    )
+                ).scalars()
+            )
+            cycles = conn.execute(
+                text("SELECT count(*) FROM league.agent_cycles WHERE agent_id = :agent"),
+                {"agent": cloud_id},
+            ).scalar()
+        assert "experiment_id" not in columns
+        assert names == {"Twin"}
+        assert "uq_agents_league_name" in unique
+        assert "uq_agents_league_experiment_name" not in unique
+        assert cycles == 0

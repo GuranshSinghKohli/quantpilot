@@ -124,11 +124,17 @@ class LeagueMember(LeagueBase):
     joined_at: Mapped[datetime] = _ts()
 
 
+_EXPERIMENT_ID = "experiment_id ~ '^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$'"
+
+
 class Agent(LeagueBase):
     __tablename__ = "agents"
     __table_args__ = (
-        UniqueConstraint("league_id", "name", name="uq_agents_league_name"),
+        UniqueConstraint(
+            "league_id", "experiment_id", "name", name="uq_agents_league_experiment_name"
+        ),
         CheckConstraint("mode IN ('autopilot', 'approve')", name="ck_agents_mode"),
+        CheckConstraint(_EXPERIMENT_ID, name="ck_agents_experiment_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -148,6 +154,9 @@ class Agent(LeagueBase):
     excluded_sectors: Mapped[List[str]] = _text_array()
     mode: Mapped[str] = mapped_column(Text, nullable=False)
     config_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    experiment_id: Mapped[str] = mapped_column(
+        Text, nullable=False, default="legacy", server_default=text("'legacy'")
+    )
     created_at: Mapped[datetime] = _ts()
 
 
@@ -166,6 +175,7 @@ class Portfolio(LeagueBase):
         UniqueConstraint("agent_id", "season_id", "kind", name="uq_portfolios_agent_season_kind"),
         CheckConstraint("kind IN ('actual', 'ghost')", name="ck_portfolios_kind"),
         CheckConstraint("cash >= 0", name="ck_portfolios_cash_nonnegative"),
+        CheckConstraint(_EXPERIMENT_ID, name="ck_portfolios_experiment_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -173,6 +183,9 @@ class Portfolio(LeagueBase):
     season_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("seasons.id"), nullable=False)
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     cash: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    experiment_id: Mapped[str] = mapped_column(
+        Text, nullable=False, default="legacy", server_default=text("'legacy'")
+    )
     created_at: Mapped[datetime] = _ts()
 
 
@@ -213,6 +226,7 @@ class Order(LeagueBase):
             "source <> 'agent' OR rationale_id IS NOT NULL",
             name="ck_orders_agent_rationale",
         ),
+        CheckConstraint(_EXPERIMENT_ID, name="ck_orders_experiment_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -235,6 +249,9 @@ class Order(LeagueBase):
     kafka_published: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    experiment_id: Mapped[str] = mapped_column(
+        Text, nullable=False, default="legacy", server_default=text("'legacy'")
+    )
 
 
 class Fill(LeagueBase):
@@ -242,6 +259,7 @@ class Fill(LeagueBase):
     __table_args__ = (
         CheckConstraint("price > 0", name="ck_fills_price_positive"),
         CheckConstraint("qty > 0", name="ck_fills_qty_positive"),
+        CheckConstraint(_EXPERIMENT_ID, name="ck_fills_experiment_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -253,6 +271,9 @@ class Fill(LeagueBase):
     slippage_bps: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
     bar_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     filled_at: Mapped[datetime] = _ts()
+    experiment_id: Mapped[str] = mapped_column(
+        Text, nullable=False, default="legacy", server_default=text("'legacy'")
+    )
 
 
 class Rationale(LeagueBase):
@@ -343,6 +364,7 @@ class AgentCycle(LeagueBase):
             "run_mode IN ('live', 'replay_t1')",
             name="ck_agent_cycles_run_mode",
         ),
+        CheckConstraint(_EXPERIMENT_ID, name="ck_agent_cycles_experiment_id"),
         Index(
             "uq_agent_cycles_agent_event",
             "agent_id",
@@ -407,6 +429,9 @@ class AgentCycle(LeagueBase):
     attempts_raw: Mapped[Any] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
+    experiment_id: Mapped[str] = mapped_column(
+        Text, nullable=False, default="legacy", server_default=text("'legacy'")
+    )
 
 
 class ImpactEvent(LeagueBase):
@@ -451,6 +476,7 @@ class EquitySnapshot(LeagueBase):
     __table_args__ = (
         CheckConstraint("cash >= 0", name="ck_equity_snapshots_cash_nonnegative"),
         CheckConstraint("equity >= 0", name="ck_equity_snapshots_equity_nonnegative"),
+        CheckConstraint(_EXPERIMENT_ID, name="ck_equity_snapshots_experiment_id"),
     )
 
     portfolio_id: Mapped[uuid.UUID] = mapped_column(
@@ -459,6 +485,9 @@ class EquitySnapshot(LeagueBase):
     t: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
     equity: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     cash: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    experiment_id: Mapped[str] = mapped_column(
+        Text, nullable=False, default="legacy", server_default=text("'legacy'")
+    )
 
 
 class Achievement(LeagueBase):

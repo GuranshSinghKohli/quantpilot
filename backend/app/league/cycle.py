@@ -749,6 +749,13 @@ def run_slot_cycle(
     return stored
 
 
+def _experiment_of(session: Session, agent_id: uuid.UUID) -> str:
+    agent = session.get(Agent, agent_id)
+    if agent is None or not agent.experiment_id:
+        return "legacy"
+    return agent.experiment_id
+
+
 def _check_run_mode(run_mode: str) -> str:
     if run_mode not in ("live", "replay_t1"):
         raise ValueError(f"run_mode must be live or replay_t1: {run_mode!r}")
@@ -786,6 +793,7 @@ def _claim(
         cost_status="unknown",
         cost_usd=None,
         run_mode=run_mode,
+        experiment_id=_experiment_of(session, agent_id),
     )
     session.add(cycle)
     try:
@@ -824,6 +832,7 @@ def _claim_slot(
         cost_status="unknown",
         cost_usd=None,
         run_mode=run_mode,
+        experiment_id=_experiment_of(session, agent_id),
     )
     session.add(cycle)
     try:

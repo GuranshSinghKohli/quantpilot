@@ -7,6 +7,7 @@ other database name is refused before a connection, including ``roadsafety``.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -37,6 +38,16 @@ from app.league.roster import RosterRow
 ARENA_LEAGUE = "quantpilot-arena"
 _SHADOW = ("linked", "unlinked", "unknown")
 _NY = ZoneInfo("America/New_York")
+_EXPERIMENT_ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+
+
+def require_experiment_id(value: str) -> str:
+    """One label such as ``local-2026-11-27`` or ``cloud-pilot``. ``legacy`` is the backfill."""
+    if not isinstance(value, str) or _EXPERIMENT_ID.fullmatch(value) is None:
+        raise ValueError(
+            "experiment id must be 1-64 characters: lowercase letters, digits, and hyphens"
+        )
+    return value
 
 
 def arena_database(url: str, *, dry_run: bool) -> str:
@@ -67,10 +78,12 @@ def ensure_roster(
     *,
     now: datetime,
     starting_cash: Decimal,
+    experiment_id: str,
 ) -> list[tuple[Agent, Portfolio]]:
-    """Create the arena league and any missing roster books. Cash already stored stays."""
+    """Create this experiment's books. Another experiment's cash stays where it is."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
+    experiment_id = require_experiment_id(experiment_id)
     league = session.scalar(select(League).where(League.name == ARENA_LEAGUE))
     if league is None:
         owner = _player(session, "arena-desk", "Arena desk", now)
@@ -97,10 +110,14 @@ def ensure_roster(
     books: list[tuple[Agent, Portfolio]] = []
     for row in rows:
         agent = session.scalar(
-            select(Agent).where(Agent.league_id == league.id, Agent.name == row.name)
+            select(Agent).where(
+                Agent.league_id == league.id,
+                Agent.experiment_id == experiment_id,
+                Agent.name == row.name,
+            )
         )
         if agent is None:
-            player = _player(session, _email_slug(row.name), row.name, now)
+            player = _player(session, _email_slug(row.name, experiment_id), row.name, now)
             session.add(LeagueMember(league_id=league.id, player_id=player.id))
             agent = Agent(
                 player_id=player.id,
@@ -113,6 +130,7 @@ def ensure_roster(
                 interests=list(row.interests),
                 mode="autopilot",
                 config_version=1,
+                experiment_id=experiment_id,
             )
             session.add(agent)
             session.flush()
@@ -121,6 +139,7 @@ def ensure_roster(
                 season_id=season.id,
                 kind="actual",
                 cash=starting_cash,
+                experiment_id=experiment_id,
             )
             session.add(portfolio)
             session.flush()
@@ -174,10 +193,16 @@ def render_day_report(
     roster: str,
     dry_run: bool,
     database: str,
+    experiment_id: str | None = None,
 ) -> str:
-    """Plain-text run report for the books that just played ``session_date``."""
+    """Plain-text run report for one experiment's books on ``session_date``."""
+    label = experiment_id
+    if label is None and books:
+        label = books[0][0].experiment_id
+    if not label:
+        label = "legacy"
     lines = [
-        f"arena_day {session_date.isoformat()} roster={roster} dry_run={str(dry_run).lower()} database={database}",
+        f"arena_day {session_date.isoformat()} experiment={label} roster={roster} dry_run={str(dry_run).lower()} database={database}",
         f"wall_seconds {wall_seconds:.3f}",
         (
             "massive_requests "
@@ -186,6 +211,7 @@ def render_day_report(
             f"total={replay.news_requests + replay.close_calls + replay.split_calls + replay.minute_requests + replay.on_demand_requests}"
         ),
         f"skipped_not_available {replay.skipped_not_available}",
+        *[f"  {day.isoformat()} {status}" for day, status in replay.skipped],
         f"events_stored {replay.events_stored}",
         _run_cap_line(replay),
         "cycles",
@@ -196,6 +222,7 @@ def render_day_report(
         order_rows = session.execute(
             select(Order.status).where(
                 Order.portfolio_id.in_(portfolio_ids),
+                Order.experiment_id == label,
                 Order.game_time >= opened,
                 Order.game_time < closed,
             )
@@ -204,7 +231,7 @@ def render_day_report(
             if status in orders:
                 orders[status] += 1
     agent_lines = [
-        _agent_line(session, agent, portfolio.id, session_date, closed)
+        _agent_line(session, agent, portfolio.id, session_date, closed, label)
         for agent, portfolio in books
     ]
     for line in agent_lines:
@@ -262,11 +289,14 @@ def _run_cap_line(replay: ReplayReport) -> str:
     )
 
 
-def _agent_line(session, agent: Agent, portfolio_id, session_date: date, closed: datetime) -> AgentLine:
+def _agent_line(
+    session, agent: Agent, portfolio_id, session_date: date, closed: datetime, experiment_id: str
+) -> AgentLine:
     prefix = f"{session_date.isoformat()}/"
     cycles = session.scalars(
         select(AgentCycle).where(
             AgentCycle.agent_id == agent.id,
+            AgentCycle.experiment_id == experiment_id,
             AgentCycle.run_mode == "replay_t1",
         )
     ).all()
@@ -441,6 +471,7 @@ def _player(session: Session, slug: str, display: str, now: datetime) -> Player:
     return player
 
 
-def _email_slug(name: str) -> str:
+def _email_slug(name: str, experiment_id: str) -> str:
     cleaned = "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-")
-    return f"arena-{cleaned or 'agent'}"
+    experiment = "".join(ch.lower() if ch.isalnum() else "-" for ch in experiment_id).strip("-")
+    return f"arena-{experiment or 'legacy'}-{cleaned or 'agent'}"

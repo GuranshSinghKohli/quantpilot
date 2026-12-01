@@ -216,8 +216,8 @@ def test_reset_restores_arena_cash_and_keeps_market_rows(league_session) -> None
     )
     session.flush()
     before = _market_counts(session)
-    plan = plan_arena_reset(session)
-    assert plan.scope == "all_replay_t1"
+    plan = plan_arena_reset(session, "legacy")
+    assert plan.scope == "legacy"
     assert plan.cycles == 1
     assert plan.orders == 2
     assert plan.fills == 1
@@ -226,6 +226,7 @@ def test_reset_restores_arena_cash_and_keeps_market_rows(league_session) -> None
     assert session.get(AgentCycle, replay.id) is not None
     text = render_reset_plan(plan, day=DAY, database="quantpilot_test", dry_run=True)
     assert "dry_run=true" in text
+    assert "experiment=legacy" in text
     assert "2026-11-27" in text
     assert "kept bars daily_closes splits news impact_events graph" in text
     apply_arena_reset(session, plan)
@@ -383,6 +384,67 @@ def _cycle(agent, slot: str, latency: int, *, dropped: bool) -> AgentCycle:
         shadow_results=[],
         prompt_version="p",
     )
+
+
+def test_two_experiments_keep_separate_books_and_a_reset_clears_one(league_session) -> None:
+    from app.league.arena_day import ensure_roster
+    from app.league.roster import RosterRow
+
+    session, _seed, _engine = league_session
+    row = RosterRow("twin", "momentum", "balanced", "ollama/llama3.1:8b", True, ())
+    now = datetime(2026, 12, 1, 16, 0, tzinfo=_UTC)
+    cash = Decimal("1000.0000")
+    local_books = ensure_roster(
+        session, (row,), now=now, starting_cash=cash, experiment_id="local-2026-11-27"
+    )
+    cloud_books = ensure_roster(
+        session, (row,), now=now, starting_cash=cash, experiment_id="cloud-pilot"
+    )
+    local_agent, local_book = local_books[0]
+    cloud_agent, cloud_book = cloud_books[0]
+    assert local_agent.id != cloud_agent.id
+    assert local_book.id != cloud_book.id
+    assert local_book.cash == cash
+    assert cloud_book.cash == cash
+    local_book.cash = Decimal("640.0000")
+    cloud_book.cash = Decimal("700.0000")
+    local_cycle = _cycle(local_agent, "2026-11-27/10:00", 1, dropped=False)
+    local_cycle.experiment_id = "local-2026-11-27"
+    local_cycle.rejection_reasons = [{"reason": "local_marker"}]
+    cloud_cycle = _cycle(cloud_agent, "2026-11-27/10:00", 1, dropped=False)
+    cloud_cycle.experiment_id = "cloud-pilot"
+    cloud_cycle.rejection_reasons = [{"reason": "cloud_marker"}]
+    session.add_all([local_cycle, cloud_cycle])
+    session.flush()
+    opened = datetime(2026, 11, 27, 14, 30, tzinfo=_UTC)
+    closed = datetime(2026, 11, 27, 21, 0, tzinfo=_UTC)
+    report = render_day_report(
+        session,
+        local_books,
+        session_date=DAY,
+        opened=opened,
+        closed=closed,
+        replay=ReplayReport(DAY, 0, 0, 0, 0, 0),
+        wall_seconds=0.1,
+        roster="free",
+        dry_run=True,
+        database="quantpilot_test",
+        experiment_id="local-2026-11-27",
+    )
+    assert "experiment=local-2026-11-27" in report
+    assert "local_marker" in report
+    assert "cloud_marker" not in report
+    plan = plan_arena_reset(session, "cloud-pilot")
+    text = render_reset_plan(plan, day=DAY, database="quantpilot", dry_run=True)
+    assert "experiment=cloud-pilot" in text
+    assert plan.cycles == 1
+    assert plan.cash_resets == 1
+    apply_arena_reset(session, plan)
+    session.expire_all()
+    assert session.get(AgentCycle, local_cycle.id) is not None
+    assert session.get(AgentCycle, cloud_cycle.id) is None
+    assert session.get(Portfolio, local_book.id).cash == Decimal("640.0000")
+    assert session.get(Portfolio, cloud_book.id).cash == LeagueSettings().STARTING_CASH
 
 
 def _market_counts(session) -> dict[str, int]:

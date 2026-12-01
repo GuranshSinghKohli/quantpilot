@@ -277,6 +277,7 @@ def write_equity_snapshot(
                     t=bounds[1],
                     equity=equity,
                     cash=portfolio.cash,
+                    experiment_id=portfolio.experiment_id,
                 )
             )
             wrote += 1

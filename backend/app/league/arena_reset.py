@@ -2,9 +2,10 @@
 
 Positions and cash are only the current book. A fill does not keep the book
 from before that session, so one date cannot be restored on its own. The reset
-clears every replay_t1 cycle for the arena league, the orders and fills those
+clears one experiment's replay_t1 cycles, the orders and fills those
 cycles wrote, system stop-loss orders on those books, the positions, and the
-equity snapshots, then sets cash back to starting cash.
+equity snapshots, then sets that experiment's cash back to starting cash.
+Another experiment's books stay.
 
 Bars, daily closes, splits, news, impact events, and the graph stay.
 """
@@ -18,7 +19,7 @@ from decimal import Decimal
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app.league.arena_day import ARENA_LEAGUE, arena_database
+from app.league.arena_day import ARENA_LEAGUE, arena_database, require_experiment_id
 from app.league.config import LeagueSettings
 from app.league.models import (
     Agent,
@@ -32,10 +33,12 @@ from app.league.models import (
     Rationale,
 )
 
-_REASON = (
-    "Portfolios store only the current cash and positions, so one session "
-    "cannot be restored. This resets every replay_t1 arena book to starting cash."
-)
+def _reason(experiment_id: str) -> str:
+    return (
+        f"This resets experiment {experiment_id} only. Portfolios store only the "
+        "current cash and positions, so one session cannot be restored. Cash goes "
+        "back to starting cash."
+    )
 
 
 @dataclass(frozen=True)
@@ -51,8 +54,8 @@ class ArenaResetPlan:
     order_ids: tuple
     rationale_ids: tuple
     portfolio_ids: tuple
-    scope: str = "all_replay_t1"
-    reason: str = _REASON
+    scope: str = "legacy"
+    reason: str = ""
 
 
 def reset_database_name(url: str) -> str:
@@ -60,15 +63,21 @@ def reset_database_name(url: str) -> str:
     return arena_database(url, dry_run=False)
 
 
-def plan_arena_reset(session: Session) -> ArenaResetPlan:
-    """Count the rows a confirm would delete. This does not write."""
+def plan_arena_reset(session: Session, experiment_id: str) -> ArenaResetPlan:
+    """Count the rows a confirm would delete for one experiment. This does not write."""
+    experiment_id = require_experiment_id(experiment_id)
     league = session.scalar(select(League).where(League.name == ARENA_LEAGUE))
     if league is None:
-        return _empty()
-    agents = session.scalars(select(Agent).where(Agent.league_id == league.id)).all()
+        return _empty(experiment_id)
+    agents = session.scalars(
+        select(Agent).where(
+            Agent.league_id == league.id,
+            Agent.experiment_id == experiment_id,
+        )
+    ).all()
     agent_ids = [agent.id for agent in agents]
     if not agent_ids:
-        return _empty()
+        return _empty(experiment_id)
     portfolios = session.scalars(
         select(Portfolio).where(
             Portfolio.agent_id.in_(agent_ids),
@@ -79,6 +88,7 @@ def plan_arena_reset(session: Session) -> ArenaResetPlan:
     cycles = session.scalars(
         select(AgentCycle).where(
             AgentCycle.agent_id.in_(agent_ids),
+            AgentCycle.experiment_id == experiment_id,
             AgentCycle.run_mode == "replay_t1",
         )
     ).all()
@@ -145,6 +155,8 @@ def plan_arena_reset(session: Session) -> ArenaResetPlan:
         order_ids=tuple(order_ids),
         rationale_ids=tuple(rationale_ids),
         portfolio_ids=portfolio_ids,
+        scope=experiment_id,
+        reason=_reason(experiment_id),
     )
 
 
@@ -172,7 +184,7 @@ def apply_arena_reset(session: Session, plan: ArenaResetPlan) -> None:
 
 def render_reset_plan(plan: ArenaResetPlan, *, day: date, database: str, dry_run: bool) -> str:
     lines = [
-        f"reset_arena_day {day.isoformat()} database={database} dry_run={str(dry_run).lower()}",
+        f"reset_arena_day {day.isoformat()} experiment={plan.scope} database={database} dry_run={str(dry_run).lower()}",
         f"scope {plan.scope}",
         f"reason {plan.reason}",
         f"cycles {plan.cycles}",
@@ -187,8 +199,10 @@ def render_reset_plan(plan: ArenaResetPlan, *, day: date, database: str, dry_run
     return "\n".join(lines) + "\n"
 
 
-def _empty() -> ArenaResetPlan:
-    return ArenaResetPlan(0, 0, 0, 0, 0, 0, 0, (), (), (), ())
+def _empty(experiment_id: str) -> ArenaResetPlan:
+    return ArenaResetPlan(
+        0, 0, 0, 0, 0, 0, 0, (), (), (), (), scope=experiment_id, reason=_reason(experiment_id)
+    )
 
 
 def _starting_cash() -> Decimal:

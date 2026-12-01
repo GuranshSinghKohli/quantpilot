@@ -73,6 +73,7 @@ class ReplayReport:
     news_requests: int = 0
     events_stored: int = 0
     skipped_not_available: int = 0
+    skipped: tuple[tuple[date, str], ...] = ()
     run_spent_usd: Decimal | None = None
     run_cap_usd: Decimal | None = None
     run_stopped: bool = False
@@ -223,6 +224,7 @@ def run_replay_t1(
     news_requests = 0
     events_stored = 0
     skipped_not_available = 0
+    skipped: tuple[tuple[date, str], ...] = ()
     if fetch:
         report = refresh_market(
             session,
@@ -237,6 +239,7 @@ def run_replay_t1(
         close_calls = report.close_calls
         split_calls = report.split_calls
         skipped_not_available = report.skipped_not_available
+        skipped = tuple(report.skipped)
     else:
         close_calls = 0
         split_calls = 0
@@ -353,6 +356,7 @@ def run_replay_t1(
         news_requests=news_requests,
         events_stored=events_stored,
         skipped_not_available=skipped_not_available,
+        skipped=skipped,
         run_spent_usd=None if run_spend is None else run_spend.spent,
         run_cap_usd=None if run_spend is None else run_spend.cap,
         run_stopped=False if run_spend is None else bool(run_spend.stopped),

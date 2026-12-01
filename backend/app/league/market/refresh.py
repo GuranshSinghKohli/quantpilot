@@ -8,10 +8,12 @@ ratio inside the forward window still lands. A ticker that already has
 ``split_status`` does not suppress that request.
 
 ``required`` is the set of dates a replay cannot run without (the session
-itself and its style-window closes). A 403 or an "end of day" refusal on
-any other date is logged, counted as ``skipped_not_available``, and does
-not abort the caller. A refusal on a required date raises
-:class:`MarketDataUnavailable`.
+itself and its style-window closes). A 403, an "end of day" refusal, or a
+grouped body whose status is not the documented complete value ``OK`` on
+any other date is logged, counted as ``skipped_not_available`` with that
+status, and does not abort the caller. The same response on a required
+date raises :class:`MarketDataUnavailable` and the message names the date
+and the status. An auth failure or a transport failure still aborts.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ class RefreshReport:
     closes_inserted: int
     close_dates: tuple[date, ...]
     skipped_not_available: int = 0
+    skipped: tuple[tuple[date, str], ...] = ()
 
 
 def _early_data(exc: BaseException) -> bool:
@@ -56,6 +59,24 @@ def _early_data(exc: BaseException) -> bool:
         return True
     text = str(exc).lower()
     return "end of day" in text
+
+
+def _unavailable(exc: BaseException) -> bool:
+    """End-of-day refusal, or a body status the docs do not call complete."""
+    if _early_data(exc):
+        return True
+    provider_status = getattr(exc, "provider_status", None)
+    return isinstance(provider_status, str) and bool(provider_status)
+
+
+def _status_label(exc: BaseException) -> str:
+    provider_status = getattr(exc, "provider_status", None)
+    if isinstance(provider_status, str) and provider_status:
+        return provider_status
+    status = getattr(exc, "status", None)
+    if status is not None:
+        return str(status)
+    return "unavailable"
 
 
 def split_window(today: date, settings: LeagueSettings) -> tuple[date, date]:
@@ -88,6 +109,7 @@ def refresh_market(
     skipped = 0
     dates: list[date] = []
     cursor = today
+    skipped_rows: list[tuple[date, str]] = []
     while cursor >= start:
         if (
             calendar.session_bounds(cursor) is not None
@@ -98,11 +120,14 @@ def refresh_market(
                 rows, used = fetch_grouped_close(client, cursor, universe, base_url=base_url)
             except Exception as exc:
                 optional = needed is not None and cursor not in needed
-                if optional and _early_data(exc):
+                label = _status_label(exc)
+                if optional and _unavailable(exc):
                     skipped += 1
+                    skipped_rows.append((cursor, label))
                     logger.warning(
-                        "grouped close %s skipped_not_available: %s",
+                        "grouped close %s skipped_not_available status=%s: %s",
                         cursor.isoformat(),
+                        label,
                         exc,
                     )
                 elif needed is None or cursor in needed:
@@ -112,7 +137,7 @@ def refresh_market(
                         else "the refresh asked for this date"
                     )
                     raise MarketDataUnavailable(
-                        f"{cursor.isoformat()} is required ({role}) and the provider refused it: {exc}"
+                        f"{cursor.isoformat()} is required ({role}) and the provider status is {label}: {exc}"
                     ) from exc
                 else:
                     raise
@@ -131,4 +156,5 @@ def refresh_market(
         closes_inserted=inserted,
         close_dates=tuple(dates),
         skipped_not_available=skipped,
+        skipped=tuple(skipped_rows),
     )

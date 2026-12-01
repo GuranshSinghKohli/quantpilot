@@ -421,13 +421,24 @@ def test_two_agents_with_the_same_name_in_one_league_are_rejected(league_conn) -
     ids = _ids(league_conn)
     _reject(
         league_conn,
-        "uq_agents_league_name",
+        "uq_agents_league_experiment_name",
         """
         INSERT INTO league.agents
             (id, player_id, league_id, name, risk_level, style, mode, config_version)
         VALUES
             (:id, :player, :league, 'Check', 'balanced', 'momentum', 'autopilot', 1)
         """,
+        {"id": str(uuid.uuid4()), **ids},
+    )
+    league_conn.execute(
+        text(
+            """
+            INSERT INTO league.agents
+                (id, player_id, league_id, name, risk_level, style, mode, config_version, experiment_id)
+            VALUES
+                (:id, :player, :league, 'Check', 'balanced', 'momentum', 'autopilot', 1, 'cloud-pilot')
+            """
+        ),
         {"id": str(uuid.uuid4()), **ids},
     )
     league_conn.execute(

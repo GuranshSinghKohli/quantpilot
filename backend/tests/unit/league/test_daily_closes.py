@@ -57,6 +57,27 @@ def test_grouped_path_and_adjusted_false() -> None:
     assert rows[0].session_date == day
 
 
+def test_a_non_ok_status_names_the_status_and_request_id() -> None:
+    day = date(2026, 11, 19)
+    client = FakeClient(
+        {
+            grouped_path(day): {
+                "status": "DELAYED",
+                "request_id": "req-9",
+                "apiKey": "do-not-print",
+                "adjusted": False,
+                "results": [{"T": "QQA", "c": 10}],
+            }
+        }
+    )
+    with pytest.raises(MassiveResponseError, match="provider status is DELAYED") as raised:
+        fetch_grouped_close(client, day, {"QQA"}, base_url="https://api.massive.com")
+    assert "req-9" in str(raised.value)
+    assert "do-not-print" not in str(raised.value)
+    assert raised.value.provider_status == "DELAYED"
+    assert raised.value.request_id == "req-9"
+
+
 def test_adjusted_page_is_refused() -> None:
     day = date(2026, 11, 19)
     client = FakeClient({grouped_path(day): {"adjusted": True, "results": []}})

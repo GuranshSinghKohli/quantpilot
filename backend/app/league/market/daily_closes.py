@@ -56,6 +56,17 @@ class DailyClient(Protocol):
 class MassiveResponseError(RuntimeError):
     """The provider body cannot be stored. No price was invented."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider_status: str | None = None,
+        request_id: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.provider_status = provider_status
+        self.request_id = request_id
+
 
 @dataclass(frozen=True)
 class CloseRow:
@@ -332,13 +343,43 @@ def _close_from(raw: Any, session_date: date, universe: set[str]) -> CloseRow | 
     return CloseRow(ticker, session_date, close)
 
 
+# Grouped daily is complete for a date only when status is OK.
+# https://massive.com/docs/rest/stocks/aggregates/daily-market-summary
+# DELAYED means the bars were served delayed (the current day on a delayed
+# plan), not a finished close. A range that ends before the current day
+# returns OK.
+# https://massive.com/knowledge-base/article/how-quickly-can-i-access-massives-market-date
+_COMPLETE_STATUS = "OK"
+
+
+def _provider_status(body: dict[str, Any]) -> str:
+    raw = body.get("status")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return "missing"
+
+
+def _request_id(body: dict[str, Any]) -> str | None:
+    raw = body.get("request_id")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return None
+
+
 def _page(body: Any) -> tuple[list[Any], str | None]:
     if not isinstance(body, dict):
         raise MassiveResponseError("response is not a JSON object")
-    if body.get("status") not in (None, "OK"):
-        raise MassiveResponseError("provider status is not OK")
     if body.get("adjusted") is True:
         raise MassiveResponseError("Massive returned adjusted prices; refusing to store them")
+    status = _provider_status(body)
+    request_id = _request_id(body)
+    if status != _COMPLETE_STATUS:
+        detail = f"provider status is {status}"
+        if request_id is not None:
+            detail = f"{detail} request_id={request_id}"
+        raise MassiveResponseError(
+            detail, provider_status=status, request_id=request_id
+        )
     results = body.get("results")
     if results is None:
         results = []
