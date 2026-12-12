@@ -86,9 +86,12 @@ def test_free_roster_uses_the_same_twins_on_the_two_local_models(monkeypatch) ->
     cloud = load_roster()
     _assert_twins(
         cloud,
-        {"google/gemma-3-12b-it", "mistralai/mistral-small-24b-instruct-2501"},
+        {"openai/gpt-4o-mini", "mistralai/mistral-small-24b-instruct-2501"},
     )
-    assert paid.isdisjoint({row.llm_model for row in cloud})
+    cloud_models = {row.llm_model for row in cloud}
+    assert "mistralai/mistral-small-24b-instruct-2501" not in paid
+    assert "openai/gpt-4o-mini" in paid
+    assert cloud_models - paid == {"mistralai/mistral-small-24b-instruct-2501"}
     catalog = load_price_catalog()
     for model in {row.llm_model for row in cloud}:
         price = catalog.get(model)

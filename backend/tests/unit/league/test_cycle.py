@@ -21,7 +21,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.graph.errors import GraphUnavailable
+from app.league.arena_day import render_day_report
 from app.league.config import LeagueSettings
+from app.league.replay_t1 import ReplayReport
 from app.league.cycle import (
     CycleAbort,
     GROUNDED_SYSTEM,
@@ -756,6 +758,89 @@ def test_two_malformed_responses_fail_with_no_order() -> None:
         assert cycle.tokens_in == 6
         assert cycle.cost_usd == Decimal("0.0020")
         assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
+
+
+def test_decoder_runaway_is_retried_once_and_reported_as_infra() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False)
+        runaway = LeagueLLMError(
+            "decoder runaway",
+            error_type="decoder_runaway",
+            tokens_in=4,
+            tokens_out=1173,
+            cost_usd=Decimal("0.0020"),
+            cost_status="priced",
+            finish_reason="length",
+        )
+        script = Script([runaway, _result([_proposal(news=(built["news_id"],))], tokens_in=6, tokens_out=3)])
+        cycle, _sent = _run(session, built, script, run_mode="replay_t1")
+        assert cycle.status == "completed"
+        assert cycle.attempts == 2
+        assert len(script.calls) == 2
+        assert script.calls[0]["cycle_call"] is True
+        assert cycle.first_attempt_rejects == [
+            {
+                "ticker": "",
+                "reason": "decoder_runaway",
+                "detail": "tokens_out=1173 finish_reason=length",
+            }
+        ]
+        report = render_day_report(
+            session,
+            [(built["agent"], built["portfolio"])],
+            session_date=WHEN.astimezone(ZoneInfo("America/New_York")).date(),
+            opened=WHEN,
+            closed=WHEN,
+            replay=ReplayReport(session_date=WHEN.date(), minute_requests=0, on_demand_requests=0, close_calls=0, split_calls=0, cycles=1),
+            wall_seconds=1,
+            roster="cloud",
+            dry_run=True,
+            database="quantpilot_test",
+        )
+        assert "openai/gpt-4o-mini openai decoder_runaway=1" in report
+        assert "decoder_runaway" not in report.split("infra")[0].split("rejects_attempt_1")[1]
+        built["agent"].llm_model = "mystery/model"
+        session.commit()
+        unpinned = render_day_report(
+            session,
+            [(built["agent"], built["portfolio"])],
+            session_date=WHEN.astimezone(ZoneInfo("America/New_York")).date(),
+            opened=WHEN,
+            closed=WHEN,
+            replay=ReplayReport(session_date=WHEN.date(), minute_requests=0, on_demand_requests=0, close_calls=0, split_calls=0, cycles=1),
+            wall_seconds=1,
+            roster="cloud",
+            dry_run=True,
+            database="quantpilot_test",
+        )
+        assert "mystery/model unpinned decoder_runaway=1" in unpinned
+
+
+def test_a_second_decoder_runaway_stays_decoder_runaway() -> None:
+    with _session() as (session, _factory, bag):
+        built = _desk(session, bag, grounding=False)
+        runaway = LeagueLLMError(
+            "decoder runaway",
+            error_type="decoder_runaway",
+            tokens_in=4,
+            tokens_out=2048,
+            cost_usd=Decimal("0.0010"),
+            cost_status="priced",
+            finish_reason="length",
+        )
+        script = Script([runaway, runaway])
+        cycle, _sent = _run(session, built, script)
+        assert cycle.status == "failed"
+        assert cycle.error == "decoder_runaway"
+        assert cycle.attempts == 2
+        assert cycle.rejection_reasons == [
+            {
+                "ticker": "",
+                "reason": "decoder_runaway",
+                "detail": "tokens_out=2048 finish_reason=length",
+            }
+        ]
+        assert cycle.first_attempt_rejects[0]["reason"] == "decoder_runaway"
 
 
 def _span(session, ticker: str, *, oldest: Decimal, newest: Decimal, days: int = 21) -> None:

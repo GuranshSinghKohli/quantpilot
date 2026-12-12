@@ -45,7 +45,8 @@ from app.league.llm_prices import (
 _SECRET = "sk-league-do-not-log"
 _HEADER = (
     "model_id,input_usd_per_mtok,output_usd_per_mtok,training_cutoff,cutoff_source,"
-    "max_tokens,provider_order,allow_fallbacks,quantizations,price_source,as_of,seed_honored"
+    "max_tokens,provider_order,allow_fallbacks,quantizations,price_source,as_of,seed_honored,"
+    "on_roster,note"
 )
 
 
@@ -74,13 +75,22 @@ class Script:
         return item
 
 
-def _payload(provider: str = "OpenAI", cost: Decimal | None = None, content: str = '{"action":"hold"}') -> dict:
-    usage: dict = {"prompt_tokens": 1000, "completion_tokens": 20}
+def _payload(
+    provider: str = "OpenAI",
+    cost: Decimal | None = None,
+    content: str = '{"action":"hold"}',
+    finish_reason: str | None = None,
+    tokens_out: int = 20,
+) -> dict:
+    usage: dict = {"prompt_tokens": 1000, "completion_tokens": tokens_out}
     if cost is not None:
         usage["cost"] = cost
+    choice: dict = {"message": {"content": content}}
+    if finish_reason is not None:
+        choice["finish_reason"] = finish_reason
     return {
         "provider": provider,
-        "choices": [{"message": {"content": content}}],
+        "choices": [choice],
         "usage": usage,
     }
 
@@ -155,7 +165,7 @@ def test_provider_is_chosen_from_the_model_id() -> None:
     assert sent.url == "https://openrouter.ai/api/v1/chat/completions"
     assert sent.body["model"] == "openai/gpt-4o-mini"
     assert sent.body["temperature"] == TEMPERATURE
-    assert sent.body["provider"]["order"] == ["openai", "azure"]
+    assert sent.body["provider"]["order"] == ["openai"]
     assert sent.body["provider"]["allow_fallbacks"] is False
     assert sent.body["provider"]["require_parameters"] is True
     assert "quantizations" not in sent.body["provider"]
@@ -606,7 +616,11 @@ def test_checked_in_catalog_pins_cutoffs_and_output_caps() -> None:
     mini = catalog.get("openai/gpt-4o-mini")
     assert mini is not None
     assert mini.training_cutoff == date(2023, 10, 31)
-    assert mini.provider_order == ("openai", "azure")
+    assert mini.provider_order == ("openai",)
+    assert mini.as_of == date(2026, 12, 1)
+    assert mini.on_roster is True
+    assert "2026-12-01" in mini.price_source
+    assert "max_tokens" in mini.price_source
     assert mini.allow_fallbacks is False
     assert mini.quantizations == ()
     assert mini.input_usd_per_mtok == Decimal("0.15")
@@ -628,6 +642,12 @@ def test_checked_in_catalog_pins_cutoffs_and_output_caps() -> None:
     assert gemma.output_usd_per_mtok == Decimal("0.15")
     assert gemma.seed_honored is True
     assert "August 2024" in gemma.cutoff_source
+    assert gemma.on_roster is False
+    assert "whitespace" in gemma.note
+    larger = catalog.get("google/gemma-3-27b-it")
+    assert larger is not None
+    assert larger.on_roster is False
+    assert larger.note
     mistral = catalog.get("mistralai/mistral-small-24b-instruct-2501")
     assert mistral is not None
     assert mistral.training_cutoff == date(2023, 10, 1)
@@ -636,6 +656,7 @@ def test_checked_in_catalog_pins_cutoffs_and_output_caps() -> None:
     assert mistral.input_usd_per_mtok == Decimal("0.05")
     assert mistral.output_usd_per_mtok == Decimal("0.08")
     assert mistral.seed_honored is True
+    assert mistral.on_roster is True
     assert "2023-10-01" in mistral.cutoff_source
     qwen = catalog.get("ollama/qwen2.5:7b")
     assert qwen is not None
@@ -677,7 +698,7 @@ def test_price_file_rejects_bad_rows(tmp_path) -> None:
 
     path = tmp_path / "prices.csv"
     good = (
-        "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,openai,false,,src,2026-11-28,true"
+        "openai/gpt-4o-mini,0.15,0.60,2023-10-31,src,1024,openai,false,,src,2026-11-28,true,true,"
     )
     _wrote(path, good + "\n" + good)
     with pytest.raises(PriceCatalogError, match="duplicate"):
@@ -889,7 +910,7 @@ def test_cloud_pins_send_the_order_schema_and_record_the_seed() -> None:
     The pinned endpoint lists seed, so the body carries it and the result records that.
     """
     pins = (
-        ("google/gemma-3-12b-it", ["deepinfra/bf16"], ["bf16"]),
+        ("openai/gpt-4o-mini", ["openai"], []),
         ("mistralai/mistral-small-24b-instruct-2501", ["deepinfra/fp8"], ["fp8"]),
     )
     for model, order, quant in pins:
@@ -913,7 +934,10 @@ def test_cloud_pins_send_the_order_schema_and_record_the_seed() -> None:
         assert body["provider"]["order"] == order
         assert body["provider"]["allow_fallbacks"] is False
         assert body["provider"]["require_parameters"] is True
-        assert body["provider"]["quantizations"] == quant
+        if quant:
+            assert body["provider"]["quantizations"] == quant
+        else:
+            assert "quantizations" not in body["provider"]
         assert body["seed"] == 11
         assert result.seed_sent is True
         assert tracer.spans[0]["seed_sent"] is True
@@ -1028,6 +1052,111 @@ def test_unknown_cost_is_the_listed_max_and_never_zero(max_tokens, price_in, pri
     known.authorize(reserve)
     known.settle(reserve, actual, "priced")
     assert known.spent == actual
+
+
+_PREFIX = '{"graph_path": []'
+
+
+def _raise(script: Script) -> LeagueLLMError:
+    client, _tracer = _client("openai/gpt-4o-mini", script)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert len(script.calls) == 1
+    return caught.value
+
+
+def test_json_prefix_plus_whitespace_is_decoder_runaway() -> None:
+    script = Script([HTTPResult(200, _payload(content=_PREFIX + "\n" * 200, finish_reason="length", tokens_out=1173))])
+    error = _raise(script)
+    assert error.error_type == "decoder_runaway"
+    assert error.tokens_out == 1173
+    assert error.finish_reason == "length"
+    assert error.retryable is False
+
+
+def test_a_short_whitespace_tail_stays_malformed_json() -> None:
+    script = Script([HTTPResult(200, _payload(content=_PREFIX + "\n" * 199, finish_reason="length", tokens_out=40))])
+    error = _raise(script)
+    assert error.error_type == "malformed"
+
+
+def test_closed_json_with_trailing_whitespace_parses() -> None:
+    script = Script([HTTPResult(200, _payload(content='{"action":"hold"}' + "\n" * 200, finish_reason="stop"))])
+    client, _tracer = _client("openai/gpt-4o-mini", script)
+    result = _call(client)
+    assert result.data.action == "hold"
+    assert len(script.calls) == 1
+
+
+def test_length_finish_with_a_whitespace_tail_is_decoder_runaway() -> None:
+    content = "not-json" + "\n" * 200
+    script = Script([HTTPResult(200, _payload(content=content, finish_reason="length", tokens_out=2048))])
+    error = _raise(script)
+    assert error.error_type == "decoder_runaway"
+    assert error.tokens_out == 2048
+    assert error.finish_reason == "length"
+
+
+def test_whitespace_tail_with_another_finish_reason_stays_malformed() -> None:
+    content = "not-json" + "\n" * 200
+    script = Script([HTTPResult(200, _payload(content=content, finish_reason="stop", tokens_out=30))])
+    error = _raise(script)
+    assert error.error_type == "malformed"
+
+
+def test_cloud_cycle_caps_output_and_the_hold_uses_that_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LEAGUE_CYCLE_MAX_TOKENS", "600")
+    payload = _payload()
+    payload["usage"] = {"prompt_tokens": "nope"}
+    script = Script([HTTPResult(200, payload)])
+    spend = RunSpend(Decimal("0.50"))
+    client, _tracer = _client("openai/gpt-4o-mini", script, run_spend=spend)
+    with pytest.raises(LeagueLLMError) as caught:
+        client.generate_structured(
+            system="You are a desk agent.",
+            user="Return JSON.",
+            schema=Answer,
+            prompt_name="propose",
+            prompt_version="v1",
+            context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+            cycle_call=True,
+        )
+    assert caught.value.error_type == "provider"
+    assert script.calls[0].body["max_tokens"] == 600
+    assert spend.spent == price_call(600, 600, Decimal("0.15"), Decimal("0.60"))
+
+    monkeypatch.setenv("LEAGUE_CYCLE_MAX_TOKENS", "5000")
+    again = Script([HTTPResult(200, payload)])
+    higher = RunSpend(Decimal("0.50"))
+    client, _tracer = _client("openai/gpt-4o-mini", again, run_spend=higher)
+    with pytest.raises(LeagueLLMError):
+        client.generate_structured(
+            system="You are a desk agent.",
+            user="Return JSON.",
+            schema=Answer,
+            prompt_name="propose",
+            prompt_version="v1",
+            context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+            cycle_call=True,
+        )
+    assert again.calls[0].body["max_tokens"] == 1024
+    assert higher.spent == price_call(1024, 1024, Decimal("0.15"), Decimal("0.60"))
+
+
+def test_an_ollama_cycle_keeps_the_catalog_output_cap() -> None:
+    script = Script([_ok(provider="ollama")])
+    client, _tracer = _client("ollama/qwen2.5:7b", script, keys={})
+    _call_direct = client.generate_structured(
+        system="You are a desk agent.",
+        user="Return JSON.",
+        schema=Answer,
+        prompt_name="propose",
+        prompt_version="v1",
+        context={"cycle_id": "cycle-1", "agent_id": "agent-1", "tokens_used": 0},
+        cycle_call=True,
+    )
+    assert _call_direct.data.action == "hold"
+    assert script.calls[0].body["max_tokens"] == 1024
 
 
 @pytest.mark.skipif(os.environ.get("LEAGUE_LLM_SMOKE") != "1", reason="set LEAGUE_LLM_SMOKE=1 to call OpenRouter")

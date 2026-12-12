@@ -33,6 +33,7 @@ from app.league.models import (
     Season,
 )
 from app.league.replay_t1 import ReplayReport
+from app.league.llm_prices import load_price_catalog
 from app.league.roster import RosterRow
 
 ARENA_LEAGUE = "quantpilot-arena"
@@ -175,6 +176,7 @@ class AgentLine:
     attempt1: dict[str, int] = field(default_factory=dict)
     final_rejects: dict[str, int] = field(default_factory=dict)
     reject_counts: dict[str, int] = field(default_factory=dict)
+    infra: dict[str, int] = field(default_factory=dict)
     normalized: dict[str, int] = field(default_factory=dict)
     style_dropped: int = 0
     latencies: list[int] = field(default_factory=list)
@@ -263,6 +265,9 @@ def render_day_report(
     lines.append("top_rejects_by_model")
     for model, counts in _rejects_by_model(agent_lines):
         lines.append(f"  {model} {_top_text(counts)}")
+    lines.append("infra")
+    infra = _infra_lines(agent_lines)
+    lines.extend(infra or ["  none"])
     total, forms = _normalized_totals(agent_lines)
     lines.append(f"normalized_fields {total}")
     if forms:
@@ -326,11 +331,13 @@ def _agent_line(
             line.style_dropped += 1
         if cycle.latency_ms is not None:
             line.latencies.append(int(cycle.latency_ms))
-        _count_reasons(line.attempt1, cycle.first_attempt_rejects)
-        _count_reasons(line.final_rejects, cycle.rejection_reasons)
+        _count_reasons(line.attempt1, cycle.first_attempt_rejects, skip=_ENGINE)
+        _count_reasons(line.final_rejects, cycle.rejection_reasons, skip=_ENGINE)
         _count_reasons(line.final_rejects, cycle.drop_reasons, only=STYLE_DROPS)
-        _count_reasons(line.reject_counts, cycle.first_attempt_rejects)
-        _count_reasons(line.reject_counts, cycle.rejection_reasons)
+        _count_reasons(line.reject_counts, cycle.first_attempt_rejects, skip=_ENGINE)
+        _count_reasons(line.reject_counts, cycle.rejection_reasons, skip=_ENGINE)
+        _count_reasons(line.infra, cycle.first_attempt_rejects, only=_ENGINE)
+        _count_reasons(line.infra, cycle.rejection_reasons, only=_ENGINE)
         _count_forms(line.normalized, cycle.attempts_raw)
         for shadow in cycle.shadow_results or []:
             if not isinstance(shadow, dict) or shadow.get("attempt") != 1:
@@ -401,7 +408,34 @@ def _normalized_totals(lines: list[AgentLine]) -> tuple[int, dict[str, int]]:
     return sum(forms.values()), forms
 
 
-def _count_reasons(bucket: dict[str, int], rows, *, only: frozenset[str] | None = None) -> None:
+_ENGINE = frozenset({"decoder_runaway"})
+
+
+def _infra_lines(agent_lines: list[AgentLine]) -> list[str]:
+    """Engine failures by model and the price-file pin. Format rates omit these."""
+    catalog = load_price_catalog()
+    totals: dict[tuple[str, str], int] = {}
+    for line in agent_lines:
+        count = line.infra.get("decoder_runaway", 0)
+        if count <= 0:
+            continue
+        row = catalog.get(line.model)
+        provider = row.provider_order[0] if row is not None and row.provider_order else "unpinned"
+        key = (line.model, provider)
+        totals[key] = totals.get(key, 0) + count
+    return [
+        f"  {model} {provider} decoder_runaway={count}"
+        for (model, provider), count in sorted(totals.items())
+    ]
+
+
+def _count_reasons(
+    bucket: dict[str, int],
+    rows,
+    *,
+    only: frozenset[str] | None = None,
+    skip: frozenset[str] | None = None,
+) -> None:
     if not isinstance(rows, list):
         return
     for row in rows:
@@ -409,6 +443,8 @@ def _count_reasons(bucket: dict[str, int], rows, *, only: frozenset[str] | None 
             continue
         reason = row.get("reason")
         if not reason or (only is not None and reason not in only):
+            continue
+        if skip is not None and reason in skip:
             continue
         bucket[str(reason)] = bucket.get(str(reason), 0) + 1
 

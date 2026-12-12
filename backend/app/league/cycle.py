@@ -93,6 +93,7 @@ _MALFORMED_DETAIL = (
 )
 _FIX = {
     "malformed_json": "return one JSON object with a proposals list",
+    "decoder_runaway": "close the JSON object and stop; do not emit trailing whitespace",
     "bad_action": "action must be buy, sell, or hold",
     "bad_size": "size_pct_of_equity must be a number from 0.5 to 100 meaning percent",
     "bad_confidence": "confidence must be from 0 to 1",
@@ -124,6 +125,7 @@ _FIX = {
 
 class RejectReason(str, Enum):
     MALFORMED_JSON = "malformed_json"
+    DECODER_RUNAWAY = "decoder_runaway"
     BAD_ACTION = "bad_action"
     BAD_SIZE = "bad_size"
     BAD_CONFIDENCE = "bad_confidence"
@@ -968,7 +970,7 @@ def _run(
         return _run_budget(started, usage=[], attempts=0)
     usage: list[Usage] = []
     raw: list[dict[str, Any]] = []
-    if first_error is not None and first_error.error_type != "malformed":
+    if first_error is not None and first_error.error_type not in {"malformed", "decoder_runaway"}:
         usage.append(_usage_from(first_error))
         raw.append(_raw_record(1, None, first_error, []))
         return Finish(
@@ -1020,6 +1022,7 @@ def _run(
             portfolio_cash=view.portfolio.cash,
             portfolio_id=portfolio_id,
             raw=raw,
+            first_error=first_error,
         )
     return _judge(
         session,
@@ -1063,7 +1066,7 @@ def _retry_malformed(session, **kwargs) -> Finish:
     usage: list[Usage] = kwargs["usage"]
     raw: list[dict[str, Any]] = kwargs["raw"]
     spent = kwargs["spent"] + usage[-1].tokens_in + usage[-1].tokens_out
-    first_rejects = [_malformed_row()]
+    first_rejects = [_reject_row(kwargs.get("first_error"))]
     if spent >= kwargs["budget"]:
         return Finish(
             status="failed",
@@ -1097,14 +1100,26 @@ def _retry_malformed(session, **kwargs) -> Finish:
     if error is not None:
         usage.append(_usage_from(error))
         raw.append(_raw_record(2, None, error, getattr(error, "normalized", None)))
-        reason = "malformed_json" if error.error_type == "malformed" else error.error_type
+        if error.error_type not in {"malformed", "decoder_runaway"}:
+            return Finish(
+                status="failed",
+                error=error.error_type,
+                attempts=2,
+                is_hold=False,
+                usage=usage,
+                first_rejects=first_rejects,
+                latency_ms=_latency(kwargs["started"]),
+                attempts_raw=raw,
+            )
+        row = _reject_row(error)
         return Finish(
             status="failed",
-            error=reason,
+            error=row["reason"],
             attempts=2,
             is_hold=False,
             usage=usage,
             first_rejects=first_rejects,
+            rejections=[row],
             latency_ms=_latency(kwargs["started"]),
             attempts_raw=raw,
         )
@@ -1298,11 +1313,10 @@ def _judge(session, *, agent, batch: ProposalBatch, **kwargs) -> Finish:
     if error is not None:
         usage.append(_usage_from(error))
         raw.append(_raw_record(2, None, error, getattr(error, "normalized", None)))
-        failed = error.error_type if error.error_type != "malformed" else "malformed_json"
-        if error.error_type != "malformed":
+        if error.error_type not in {"malformed", "decoder_runaway"}:
             return Finish(
                 status="failed",
-                error=failed,
+                error=error.error_type,
                 attempts=2,
                 is_hold=False,
                 usage=usage,
@@ -1311,15 +1325,16 @@ def _judge(session, *, agent, batch: ProposalBatch, **kwargs) -> Finish:
                 latency_ms=_latency(kwargs["started"]),
                 attempts_raw=raw,
             )
+        row = _reject_row(error)
         return Finish(
             status="failed",
-            error="malformed_json",
+            error=row["reason"],
             attempts=2,
             is_hold=False,
             usage=usage,
             shadows=shadows,
             first_rejects=first_rejects,
-            rejections=[_malformed_row()],
+            rejections=[row],
             latency_ms=_latency(kwargs["started"]),
             attempts_raw=raw,
         )
@@ -2113,6 +2128,7 @@ def _invoke(client, *, system, user, seed, context):
             prompt_version=str(context.get("prompt_version", "")),
             context=context,
             seed=seed,
+            cycle_call=True,
         )
     except BudgetHold:
         raise
@@ -2285,6 +2301,19 @@ def _malformed_row() -> dict[str, str]:
         "reason": RejectReason.MALFORMED_JSON.value,
         "detail": _MALFORMED_DETAIL,
     }
+
+
+def _reject_row(error) -> dict[str, str]:
+    """The stored row for a first or second output failure."""
+    if getattr(error, "error_type", None) == "decoder_runaway":
+        finish = getattr(error, "finish_reason", None) or "missing"
+        tokens = getattr(error, "tokens_out", 0)
+        return {
+            "ticker": "",
+            "reason": RejectReason.DECODER_RUNAWAY.value,
+            "detail": f"tokens_out={tokens} finish_reason={finish}",
+        }
+    return _malformed_row()
 
 
 def _stored_reject(item: Verdict) -> dict[str, str]:

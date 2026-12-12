@@ -56,6 +56,7 @@ class LeagueLLMError(RuntimeError):
         cost_status: str = "unknown",
         content: str | None = None,
         normalized: list | None = None,
+        finish_reason: str | None = None,
     ):
         super().__init__(message)
         self.retryable = retryable
@@ -66,6 +67,7 @@ class LeagueLLMError(RuntimeError):
         self.cost_status = cost_status
         self.content = content
         self.normalized = list(normalized or [])
+        self.finish_reason = finish_reason
 
 
 class RunCostCap(Exception):
@@ -261,6 +263,7 @@ class LeagueLLMClient:
         context: Optional[dict[str, Any]] = None,
         attempts: Optional[int] = None,
         seed: Optional[int] = None,
+        cycle_call: bool = False,
     ) -> LeagueLLMResult:
         """Structured JSON at temperature 0.2. Malformed JSON is not retried here."""
         del prompt_name, prompt_version, attempts
@@ -282,6 +285,8 @@ class LeagueLLMClient:
 
         row = _catalog_row(self._catalog, self.model_name, self._route, self._wire_model)
         max_tokens = row.max_tokens if row is not None else DEFAULT_MAX_TOKENS
+        if cycle_call and self._route in {"openrouter", "openai"}:
+            max_tokens = min(max_tokens, LeagueSettings().LEAGUE_CYCLE_MAX_TOKENS)
         secret = self._api_key()
         body, seed_sent = _body(
             route=self._route,
@@ -308,7 +313,7 @@ class LeagueLLMClient:
                 cycle_id=cycle_id,
                 model=self.model_name,
             )
-        reserve = _call_reserve(row, self.run_spend.cap)
+        reserve = _call_reserve(row, self.run_spend.cap, max_tokens)
         self.run_spend.authorize(reserve)
         started = self._monotonic()
         try:
@@ -491,11 +496,16 @@ def _honors_seed(route: str, row: Any) -> bool:
     return bool(row.seed_honored)
 
 
-def _call_reserve(row: Any, cap: Decimal) -> Decimal:
-    """USD held before a call. A missing price is the whole cap, not zero."""
+def _call_reserve(row: Any, cap: Decimal, max_tokens: int) -> Decimal:
+    """USD held before a call. A missing price is the whole cap, not zero.
+
+    The hold uses the ``max_tokens`` this call will send, on both the input
+    and the output side. A cycle call to a cloud model sends
+    ``LEAGUE_CYCLE_MAX_TOKENS`` when that is below the catalog cap.
+    """
     if row is None:
         return cap if cap > 0 else Decimal("0.00000001")
-    return listed_max_usd(row)
+    return price_call(max_tokens, max_tokens, row.input_usd_per_mtok, row.output_usd_per_mtok)
 
 
 def _body(
@@ -715,6 +725,55 @@ def _measured_usage(payload: dict[str, Any], row: Any) -> tuple[int, int, Decima
     return tokens_in, tokens_out, cost_usd, cost_status
 
 
+_RUNAWAY_WHITESPACE = 200
+
+
+def decoder_runaway(content: str, finish_reason: str | None) -> bool:
+    """True when constrained decoding pads a JSON prefix with whitespace.
+
+    A complete JSON value with trailing whitespace still parses and is not a
+    runaway. The caller uses this only after ``json.loads`` has failed.
+    """
+    if not isinstance(content, str):
+        return False
+    end = len(content)
+    while end > 0 and content[end - 1].isspace():
+        end -= 1
+    head = content[:end]
+    trailing = len(content) - end
+    if trailing >= _RUNAWAY_WHITESPACE and _json_prefix(head):
+        return True
+    if (
+        finish_reason == "length"
+        and len(content) >= _RUNAWAY_WHITESPACE
+        and content[-_RUNAWAY_WHITESPACE:].isspace()
+    ):
+        return True
+    return False
+
+
+def _json_prefix(text: str) -> bool:
+    """True when ``text`` is JSON that stopped early, or a complete value."""
+    body = text.lstrip()
+    if not body or body[0] not in "{[":
+        return False
+    try:
+        json.loads(text)
+    except json.JSONDecodeError as exc:
+        return exc.pos >= len(text)
+    return True
+
+
+def _finish_reason(payload: dict[str, Any]) -> str | None:
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return None
+    reason = choices[0].get("finish_reason")
+    if isinstance(reason, str) and reason.strip():
+        return reason.strip()
+    return None
+
+
 def _malformed(
     payload: dict[str, Any],
     row: Any,
@@ -736,6 +795,27 @@ def _malformed(
     )
 
 
+def _runaway(
+    payload: dict[str, Any],
+    row: Any,
+    *,
+    content: str,
+    finish_reason: str | None,
+) -> LeagueLLMError:
+    tokens_in, tokens_out, cost_usd, cost_status = _measured_usage(payload, row)
+    return LeagueLLMError(
+        "decoder runaway",
+        retryable=False,
+        error_type="decoder_runaway",
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        cost_usd=cost_usd,
+        cost_status=cost_status,
+        content=content,
+        finish_reason=finish_reason,
+    )
+
+
 def _parse_success(
     payload: dict[str, Any],
     *,
@@ -754,8 +834,9 @@ def _parse_success(
         raise _malformed(payload, row)
     message = choices[0].get("message") if isinstance(choices[0], dict) else None
     content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(content, str) or not content.strip():
-        raise _malformed(payload, row, content=content if isinstance(content, str) else None)
+    finish = _finish_reason(payload)
+    if not isinstance(content, str):
+        raise _malformed(payload, row)
     normalized: list[dict[str, str]] = []
     try:
         if schema.__name__ == "ProposalBatch":
@@ -764,7 +845,11 @@ def _parse_success(
         else:
             parsed = json.loads(content)
         data = schema.model_validate(parsed)
-    except (json.JSONDecodeError, ValidationError) as exc:
+    except json.JSONDecodeError as exc:
+        if decoder_runaway(content, finish):
+            raise _runaway(payload, row, content=content, finish_reason=finish) from exc
+        raise _malformed(payload, row, content=content, normalized=normalized) from exc
+    except ValidationError as exc:
         raise _malformed(payload, row, content=content, normalized=normalized) from exc
     usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
     tokens_in = _usage_int(usage, "prompt_tokens", "input_tokens")

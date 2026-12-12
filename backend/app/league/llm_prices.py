@@ -26,6 +26,8 @@ _COLUMNS = (
     "price_source",
     "as_of",
     "seed_honored",
+    "on_roster",
+    "note",
 )
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PRICE_PATH = "config/llm_prices.csv"
@@ -55,6 +57,8 @@ class ModelPrice:
     price_source: str
     as_of: date
     seed_honored: bool = True
+    on_roster: bool = True
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -181,6 +185,8 @@ def _parse_row(raw: dict[str, str | None]) -> ModelPrice:
         price_source=_required(raw, "price_source"),
         as_of=_date(_required(raw, "as_of"), "as_of"),
         seed_honored=_bool(raw, "seed_honored", model_id),
+        on_roster=_bool(raw, "on_roster", model_id),
+        note=_required(raw, "note", allow_blank=True),
     )
 
 
