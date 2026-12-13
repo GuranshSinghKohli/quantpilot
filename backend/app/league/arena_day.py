@@ -81,7 +81,11 @@ def ensure_roster(
     starting_cash: Decimal,
     experiment_id: str,
 ) -> list[tuple[Agent, Portfolio]]:
-    """Create this experiment's books. Another experiment's cash stays where it is."""
+    """Create this experiment's books. Another experiment's cash stays where it is.
+
+    The desk owner is the arena's only league member. An agent book is not a
+    membership, so experiments do not count against ``max_members``.
+    """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     experiment_id = require_experiment_id(experiment_id)
@@ -119,7 +123,6 @@ def ensure_roster(
         )
         if agent is None:
             player = _player(session, _email_slug(row.name, experiment_id), row.name, now)
-            session.add(LeagueMember(league_id=league.id, player_id=player.id))
             agent = Agent(
                 player_id=player.id,
                 league_id=league.id,
@@ -168,6 +171,7 @@ class AgentLine:
     model: str
     statuses: dict[str, int] = field(default_factory=dict)
     holds: int = 0
+    no_news: int = 0
     retries: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
@@ -273,6 +277,10 @@ def render_day_report(
     if forms:
         lines.append("  " + " ".join(f"{name}={count}" for name, count in sorted(forms.items())))
     lines.append(f"style_dropped {sum(line.style_dropped for line in agent_lines)}")
+    lines.append(
+        f"no_news {sum(line.no_news for line in agent_lines)} "
+        "(eval slots with no news in the prompt; no model call; out of rate denominators)"
+    )
     lines.append(f"grounding_kind {_grounding_text(_grounding_counts(session, agent_lines))}")
     lines.append("latency_p50_ms")
     for model, latency in _latency_p50(agent_lines):
@@ -322,6 +330,8 @@ def _agent_line(
         line.statuses[cycle.status] = line.statuses.get(cycle.status, 0) + 1
         if cycle.is_hold:
             line.holds += 1
+        if cycle.error == "no_news":
+            line.no_news += 1
         if cycle.attempts >= 2:
             line.retries += 1
         line.tokens_in += int(cycle.tokens_in or 0)

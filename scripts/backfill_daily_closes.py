@@ -10,6 +10,13 @@ migrate. Dev stays where you left it until you upgrade it yourself.
 
 Example:
   backend/.venv/bin/python scripts/backfill_daily_closes.py --sessions 30
+  backend/.venv/bin/python scripts/backfill_daily_closes.py --before 2026-10-16 --sessions 60 --plan
+  backend/.venv/bin/python scripts/backfill_daily_closes.py --before 2026-10-16 --sessions 60
+
+``--before`` loads the sessions strictly before that date, with the same
+eod_available gate at the clock (the wall clock, or 23:59 UTC on ``--as-of``).
+Splits are requested for that range.
+``--plan`` prints the dates and the planned request count and makes no request.
 
 Resume is the same command.
 """
@@ -35,8 +42,10 @@ from app.league.market.daily_closes import (  # noqa: E402
     eod_available,
     fetch_grouped_close,
     fetch_splits,
+    plan_backfill,
     ready_sessions,
     session_is_stored,
+    sessions_before,
     store_closes,
     store_splits,
 )
@@ -54,6 +63,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Backfill league.daily_closes and league.splits.")
     parser.add_argument("--sessions", type=int, default=30, help="Completed XNYS sessions to load")
     parser.add_argument("--as-of", help="YYYY-MM-DD. Default is today's UTC date.")
+    parser.add_argument("--before", help="YYYY-MM-DD. Load the sessions strictly before this date.")
+    parser.add_argument("--plan", action="store_true", help="Print the planned requests and stop.")
     parser.add_argument(
         "--universe",
         default="config/universe.csv",
@@ -67,6 +78,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.sessions < 1:
         print("sessions must be positive", file=sys.stderr)
         return 2
+    before = None
+    if args.before:
+        try:
+            before = datetime.strptime(args.before, "%Y-%m-%d").date()
+        except ValueError:
+            print("before must be YYYY-MM-DD", file=sys.stderr)
+            return 2
     if args.as_of:
         try:
             day = datetime.strptime(args.as_of, "%Y-%m-%d").replace(tzinfo=timezone.utc)
@@ -87,27 +105,40 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    try:
-        client = build_massive_client(settings)
-    except MarketKeyMissing as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
-
     calendar = XNYSCalendar()
     # ready_sessions is the list form of eod_available: a session is requested
     # only after 00:30 ET on the next calendar day.
-    sessions = tuple(
-        day for day in ready_sessions(calendar, as_of, args.sessions) if eod_available(as_of, day)
-    )
+    if before is not None:
+        sessions = sessions_before(calendar, before, args.sessions, as_of)
+    else:
+        sessions = tuple(
+            day for day in ready_sessions(calendar, as_of, args.sessions) if eod_available(as_of, day)
+        )
     host = urlsplit(settings.MARKET_BASE_URL).hostname or ""
     print(f"provider host: {host}", flush=True)
     print(f"sessions: {sessions[0].isoformat()} .. {sessions[-1].isoformat()} ({len(sessions)})", flush=True)
     print("adjusted: false", flush=True)
+    session = SessionLocal()
+    plan = plan_backfill(session, sessions)
+    print(
+        f"planned requests: {plan.planned_requests} "
+        f"(grouped {len(plan.missing)} for dates not stored, splits 1; paging adds more)",
+        flush=True,
+    )
+    if args.plan:
+        session.close()
+        return 0
+    try:
+        client = build_massive_client(settings)
+    except MarketKeyMissing as exc:
+        session.close()
+        print(str(exc), file=sys.stderr)
+        return 2
     started = time.perf_counter()
     calls = 0
+    split_calls = 0
     inserted = 0
     skipped_dates = 0
-    session = SessionLocal()
     try:
         universe = set(tickers)
         for day in sessions:
@@ -140,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"splits failed: {exc}", flush=True)
             return 1
         calls += fetched.calls
+        split_calls = fetched.calls
         store_splits(session, fetched, tickers)
         session.commit()
         print(
@@ -151,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         client.close()
     print(f"closes inserted: {inserted}", flush=True)
     print(f"session dates skipped: {skipped_dates}", flush=True)
-    print(f"calls: {calls}", flush=True)
+    print(f"calls: {calls} (grouped {calls - split_calls}, splits {split_calls})", flush=True)
     print(f"runtime_seconds: {time.perf_counter() - started:.1f}", flush=True)
     return 0
 

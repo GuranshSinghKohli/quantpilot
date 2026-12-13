@@ -145,6 +145,48 @@ def ready_sessions(
     return tuple(reversed(found))
 
 
+def sessions_before(
+    calendar: MarketCalendar,
+    before: date,
+    count: int,
+    now: datetime,
+    settings: LeagueSettings | None = None,
+) -> tuple[date, ...]:
+    """The ``count`` sessions strictly before ``before``, oldest first.
+
+    A date is kept only when :func:`eod_available` is true at ``now``, the
+    same gate :func:`ready_sessions` uses.
+    """
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    if count < 1:
+        raise ValueError("count must be positive")
+    found: list[date] = []
+    cursor = date.fromordinal(before.toordinal() - 1)
+    while len(found) < count:
+        if calendar.session_bounds(cursor) is not None and eod_available(now, cursor, settings):
+            found.append(cursor)
+        cursor = date.fromordinal(cursor.toordinal() - 1)
+    return tuple(reversed(found))
+
+
+@dataclass(frozen=True)
+class BackfillPlan:
+    sessions: tuple[date, ...]
+    missing: tuple[date, ...]
+
+    @property
+    def planned_requests(self) -> int:
+        """One grouped request per missing date, plus one splits request. Paging adds more."""
+        return len(self.missing) + (1 if self.sessions else 0)
+
+
+def plan_backfill(session, sessions: Sequence[date]) -> BackfillPlan:
+    """Which dates still need a grouped request. This does not call the provider."""
+    ordered = tuple(sessions)
+    return BackfillPlan(ordered, tuple(day for day in ordered if not session_is_stored(session, day)))
+
+
 def grouped_path(session_date: date) -> str:
     return GROUPED.format(day=session_date.isoformat())
 

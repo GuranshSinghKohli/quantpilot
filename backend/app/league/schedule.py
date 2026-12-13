@@ -27,15 +27,17 @@ AGENT_CYCLE_TOPIC = "agent.cycle"
 DEAD_TOPIC = "league.dead"
 _NY = ZoneInfo("America/New_York")
 SLOT_TIMES = (time(10, 0), time(12, 30), time(15, 30))
+# Replay evaluation: five slots and no event-triggered cycles.
+EVAL_SLOT_TIMES = (time(10, 0), time(11, 15), time(12, 30), time(14, 15), time(15, 30))
 
 
-def slot_key_at(calendar, when: datetime) -> str | None:
+def slot_key_at(calendar, when: datetime, times: Sequence[time] = SLOT_TIMES) -> str | None:
     """The slot whose clock time is ``when``, when that instant is inside the session."""
     if when.tzinfo is None:
         raise ValueError("when must be timezone-aware")
     local = when.astimezone(_NY)
     clock = time(local.hour, local.minute)
-    if clock not in SLOT_TIMES or local.second or local.microsecond:
+    if clock not in times or local.second or local.microsecond:
         return None
     if not calendar.is_open(when):
         return None

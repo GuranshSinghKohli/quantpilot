@@ -9,8 +9,11 @@ The free roster also requires Ollama already listening, then warms each local
 model once. This script does not start ``ollama serve``.
 
 ``--experiment`` names the books this run writes. A second experiment on the
-same date gets its own twelve portfolios. A Week 3 batch runner passes the
-same flag for every session in the window.
+same date gets its own twelve portfolios. ``scripts/run_arena_batch.py`` passes
+the same flag for every session in the window.
+
+``--schedule eval`` (default) runs the five evaluation slots with the top 5
+impact events since the previous slot and no event-triggered cycles.
 
 Example:
   backend/.venv/bin/python scripts/run_arena_day.py --experiment cloud-pilot --roster cloud
@@ -53,7 +56,7 @@ from app.league.neo4j_guard import (  # noqa: E402
     open_seeded_dev_graph,
 )
 from app.league.market.refresh import MarketDataUnavailable  # noqa: E402
-from app.league.replay_t1 import ReplayNotReady, run_replay_t1  # noqa: E402
+from app.league.replay_t1 import ReplayNotReady, mode_line, run_replay_t1  # noqa: E402
 from app.league.roster import (  # noqa: E402
     CLOUD_ROSTER_PATH,
     DEFAULT_ROSTER_PATH,
@@ -102,11 +105,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--date", help="YYYY-MM-DD. Default: previous completed XNYS session.")
     parser.add_argument("--roster", choices=("free", "default", "cloud"), default="default")
     parser.add_argument("--dry-run", action="store_true", help="Fake LLM. No Massive calls.")
+    parser.add_argument(
+        "--schedule",
+        choices=("eval", "game"),
+        default="eval",
+        help="eval: five slots with top-5 window events, no event cycles (default). game: live schedule.",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    print(mode_line(args.schedule), flush=True)
     try:
         experiment_id = require_experiment_id(args.experiment)
     except ValueError as exc:
@@ -206,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
             client=client,
             cypher=cypher,
             run_spend=spend,
+            schedule=args.schedule,
         )
         wall = time.perf_counter() - started
         bounds = calendar.session_bounds(session_date)

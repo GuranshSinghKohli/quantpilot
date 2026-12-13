@@ -17,6 +17,12 @@ the previous completed XNYS session is replayed on a ``ManualClock``:
    runs at the open, before any cycle. Fills and stop-loss run after each
    instant. The equity snapshot is written at the close. Agents still see an
    article only once ``published_at`` is at or before game time.
+   With ``schedule='eval'`` there are no event cycles. The slots are 10:00,
+   11:15, 12:30, 14:15 and 15:30 ET, kept only inside the session, and each
+   prompt adds the top 5 impact events with
+   ``previous_slot < published_at <= game_time`` (the open for the first slot),
+   ranked by score, then published_at, then event id. A prompt with no news
+   is a ``no_news`` hold and the model is not called.
 
 A ticker an agent proposes that has no in-session bar is fetched once, through
 the caller's client, before the fill loop reaches the order. The production
@@ -44,7 +50,7 @@ from sqlalchemy.orm import Session
 
 from app.league.config import LeagueSettings
 from app.league.corporate import apply_due_splits
-from app.league.cycle import run_event_cycle, run_slot_cycle
+from app.league.cycle import load_slot_events, run_event_cycle, run_slot_cycle
 from app.league.jobs import fill_open_orders, submit_stop_losses, write_equity_snapshot
 from app.league.locks import MemoryLock
 from app.league.market.daily_closes import eod_available, ready_sessions
@@ -52,7 +58,7 @@ from app.league.market.massive_data import fetch_minute_bars
 from app.league.market.refresh import refresh_market
 from app.league.models import ImpactEvent, Order, Position
 from app.league.repo.bars import upsert_bars
-from app.league.schedule import SLOT_TIMES, slot_key_at
+from app.league.schedule import EVAL_SLOT_TIMES, SLOT_TIMES, slot_key_at
 
 _NY = ZoneInfo("America/New_York")
 _OPEN = frozenset({"accepted", "queued"})
@@ -98,8 +104,55 @@ def replay_ready(now: datetime, settings: LeagueSettings | None = None) -> bool:
     )
 
 
-def cycle_moments(calendar, session_date: date, events: Sequence[ImpactEvent]) -> list[tuple[datetime, str, Any]]:
-    """Slot and event instants inside the session, oldest first."""
+SCHEDULES = ("game", "eval")
+
+
+def mode_line(schedule: str) -> str:
+    """First line of an arena script: which schedule this run uses."""
+    if schedule == "eval":
+        detail = "slots 10:00 11:15 12:30 14:15 15:30 ET, top-5 window events, no event cycles"
+    elif schedule == "game":
+        detail = "live game schedule, event-triggered cycles"
+    else:
+        raise ValueError(f"schedule must be game or eval: {schedule!r}")
+    return f"mode {schedule} (run_mode=replay_t1; {detail})"
+
+
+def eval_slots(calendar, session_date: date) -> list[tuple[datetime, str, datetime]]:
+    """Evaluation slots inside the session as ``(game_time, slot_key, after)``.
+
+    ``after`` is the previous kept slot, or the session open for the first.
+    A slot at or after an early close is dropped.
+    """
+    bounds = calendar.session_bounds(session_date)
+    if bounds is None:
+        return []
+    previous = bounds[0]
+    found: list[tuple[datetime, str, datetime]] = []
+    for slot in EVAL_SLOT_TIMES:
+        when = datetime(
+            session_date.year, session_date.month, session_date.day, slot.hour, slot.minute, tzinfo=_NY
+        )
+        key = slot_key_at(calendar, when, EVAL_SLOT_TIMES)
+        if key is None:
+            continue
+        found.append((when, key, previous))
+        previous = when
+    return found
+
+
+def cycle_moments(
+    calendar, session_date: date, events: Sequence[ImpactEvent], schedule: str = "game"
+) -> list[tuple[datetime, str, Any]]:
+    """Slot and event instants inside the session, oldest first.
+
+    ``schedule='eval'`` returns only the evaluation slots; each payload is
+    ``(slot_key, after)``.
+    """
+    if schedule not in SCHEDULES:
+        raise ValueError(f"schedule must be game or eval: {schedule!r}")
+    if schedule == "eval":
+        return [(when, "eval_slot", (key, after)) for when, key, after in eval_slots(calendar, session_date)]
     moments: list[tuple[datetime, str, Any]] = []
     for slot in SLOT_TIMES:
         when = datetime(
@@ -194,6 +247,7 @@ def run_replay_t1(
     news_client=None,
     news_edges: Sequence = (),
     run_spend: Any = None,
+    schedule: str = "game",
     **cycle_kwargs: Any,
 ) -> ReplayReport:
     """Replay one completed session. ``now`` is the wall clock.
@@ -203,9 +257,13 @@ def run_replay_t1(
     A passed date waits until 00:30 ET on the following calendar day.
     ``news_client`` fetches that session's articles before the minute bars
     and the walk. ``fetch=False`` skips Massive entirely.
+    ``schedule='eval'`` runs the five evaluation slots with their top impact
+    events and no event-triggered cycles; ``'game'`` replays the live schedule.
     """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
+    if schedule not in SCHEDULES:
+        raise ValueError(f"schedule must be game or eval: {schedule!r}")
     desk = settings if settings is not None else cycle_kwargs.get("settings") or LeagueSettings()
     if on is None:
         if not replay_ready(now, desk):
@@ -289,7 +347,7 @@ def run_replay_t1(
     cycles = 0
     on_demand = 0
     lock = MemoryLock()
-    for moment, kind, payload in cycle_moments(calendar, session_date, events):
+    for moment, kind, payload in cycle_moments(calendar, session_date, events, schedule):
         clock.set(moment)
         if run_spend is not None and run_spend.stopped:
             break
@@ -385,6 +443,12 @@ def _run_moment(
     kwargs.setdefault("calendar", calendar)
     desk = settings
     ran = 0
+    window = None
+    if kind == "eval_slot":
+        slot_key, after = payload
+        window = load_slot_events(
+            session, after=after, game_time=game_time, news_text=kwargs.get("news_text")
+        )
     for agent, portfolio_id in zip(agents, portfolio_ids, strict=True):
         if run_spend is not None and run_spend.stopped:
             break
@@ -403,6 +467,8 @@ def _run_moment(
         )
         if kind == "slot":
             run_slot_cycle(**common, slot_key=payload)
+        elif kind == "eval_slot":
+            run_slot_cycle(**common, slot_key=slot_key, slot_events=window)
         else:
             run_event_cycle(**common, event=payload)
         ran += 1
