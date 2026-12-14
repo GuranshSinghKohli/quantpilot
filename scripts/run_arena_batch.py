@@ -171,7 +171,11 @@ def main(argv: list[str] | None = None) -> int:
             edges = load_trade_edges(session, names)
             client = day_cli._ByAgent(
                 {
-                    str(agent.id): LeagueLLMClient(agent.llm_model, run_spend=spend)
+                    str(agent.id): LeagueLLMClient(
+                        agent.llm_model,
+                        run_spend=spend,
+                        budget=desk.LEAGUE_EVAL_DAILY_TOKEN_BUDGET,
+                    )
                     for agent, _portfolio in books
                 }
             )
@@ -202,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
                 cypher=cypher,
                 run_spend=spend,
                 schedule="eval",
+                session_factory=SessionLocal,
             )
             bounds = calendar.session_bounds(day)
             report = render_day_report(

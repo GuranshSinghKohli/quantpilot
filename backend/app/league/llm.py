@@ -11,9 +11,10 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from urllib.parse import urlsplit
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Callable, Optional, Type
 
@@ -36,6 +37,9 @@ logger = get_logger("league.llm")
 
 TEMPERATURE = 0.2
 TRANSPORT_RETRIES = 2
+# 429: at most this many tries in total, each wait capped at RATE_LIMIT_MAX_WAIT seconds.
+RATE_LIMIT_TRIES = 4
+RATE_LIMIT_MAX_WAIT = 60.0
 TIMEOUT_SECONDS = 30.0
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 _OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -68,6 +72,8 @@ class LeagueLLMError(RuntimeError):
         self.content = content
         self.normalized = list(normalized or [])
         self.finish_reason = finish_reason
+        self.retries = 0
+        self.rate_limit_retries = 0
 
 
 class RunCostCap(Exception):
@@ -85,21 +91,27 @@ class RunCostCap(Exception):
 
 
 class RunSpend:
-    """One arena run's summed model cost. Shared by every client in that run."""
+    """One arena run's summed model cost. Shared by every client in that run.
+
+    Replay workers call it from several threads; every read-modify-write holds
+    one lock, so a hold and its settle are never interleaved with another's.
+    """
 
     def __init__(self, cap: Decimal) -> None:
         self.cap = cap
         self.spent = Decimal("0")
         self.stopped = False
+        self._lock = threading.Lock()
 
     def authorize(self, reserve: Decimal) -> None:
         """Hold ``reserve`` before the call. A call that would pass the cap is refused."""
         if reserve < 0:
             raise ValueError("reserve must be >= 0")
-        if self.stopped or self.spent + reserve > self.cap:
-            self.stopped = True
-            raise RunCostCap(self.spent, self.cap, reserve)
-        self.spent += reserve
+        with self._lock:
+            if self.stopped or self.spent + reserve > self.cap:
+                self.stopped = True
+                raise RunCostCap(self.spent, self.cap, reserve)
+            self.spent += reserve
 
     def settle(self, reserve: Decimal, actual: Decimal | None, status: str) -> None:
         """Replace the hold with a priced or reported cost.
@@ -107,10 +119,11 @@ class RunSpend:
         An unknown cost keeps the hold. That hold is the listed maximum,
         not zero.
         """
-        if status in {"priced", "reported"} and actual is not None:
-            self.spent = self.spent - reserve + actual
-        if self.spent > self.cap:
-            self.stopped = True
+        with self._lock:
+            if status in {"priced", "reported"} and actual is not None:
+                self.spent = self.spent - reserve + actual
+            if self.spent > self.cap:
+                self.stopped = True
 
 
 class BudgetHold(Exception):
@@ -137,6 +150,7 @@ class Outbound:
 class HTTPResult:
     status: int
     payload: dict[str, Any]
+    headers: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -155,6 +169,7 @@ class LeagueLLMResult:
     content: str = ""
     normalized: tuple = ()
     seed_sent: bool = False
+    rate_limit_retries: int = 0
 
 
 Transport = Callable[[Outbound], HTTPResult]
@@ -197,7 +212,11 @@ def urllib_transport(request: Outbound) -> HTTPResult:
             payload = _json_object(raw)
         except LeagueLLMError:
             payload = {}
-        return HTTPResult(exc.code, payload)
+        headers = {}
+        retry_after = exc.headers.get("Retry-After") if exc.headers is not None else None
+        if retry_after is not None:
+            headers["Retry-After"] = str(retry_after)
+        return HTTPResult(exc.code, payload, headers)
     except TimeoutError:
         raise
     except urllib.error.URLError as exc:
@@ -218,7 +237,7 @@ class LeagueLLMClient:
         transport: Transport | None = None,
         budget: int | None = None,
         timeout_seconds: float | None = None,
-        max_retries: int = TRANSPORT_RETRIES,
+        max_retries: int | None = None,
         sleep: Callable[[float], None] | None = None,
         monotonic: Callable[[], float] | None = None,
         tracer: Any = None,
@@ -241,7 +260,9 @@ class LeagueLLMClient:
             )
         else:
             self._timeout = timeout_seconds
-        self._max_retries = max_retries
+        # An explicit max_retries caps 5xx and 429 retries alike.
+        self._max_retries = TRANSPORT_RETRIES if max_retries is None else max_retries
+        self._rate_limit_retries = RATE_LIMIT_TRIES - 1 if max_retries is None else max_retries
         self._sleep = sleep if sleep is not None else time.sleep
         self._monotonic = monotonic if monotonic is not None else time.perf_counter
         self._tracer = tracer
@@ -316,8 +337,10 @@ class LeagueLLMClient:
         reserve = _call_reserve(row, self.run_spend.cap, max_tokens)
         self.run_spend.authorize(reserve)
         started = self._monotonic()
+        retries = 0
+        waited_429 = 0
         try:
-            payload, retries = self._send(outbound)
+            payload, retries, waited_429 = self._send(outbound)
             latency_ms = int((self._monotonic() - started) * 1000)
             served = _served_provider(payload)
             _warn_if_unpinned(row, served, self.model_name, agent_id, cycle_id)
@@ -332,8 +355,12 @@ class LeagueLLMClient:
                 served_provider=served,
                 max_tokens=max_tokens,
                 seed_sent=seed_sent,
+                rate_limit_retries=waited_429,
             )
         except LeagueLLMError as exc:
+            if not exc.retries and not exc.rate_limit_retries:
+                exc.retries = retries
+                exc.rate_limit_retries = waited_429
             self.run_spend.settle(reserve, exc.cost_usd, exc.cost_status)
             raise
         except Exception:
@@ -387,23 +414,49 @@ class LeagueLLMClient:
             raise LeagueLLMError(f"{name} is not configured", retryable=False, error_type="auth")
         return key
 
-    def _send(self, outbound: Outbound) -> tuple[dict[str, Any], int]:
-        last_status = 0
-        for attempt in range(self._max_retries + 1):
+    def _send(self, outbound: Outbound) -> tuple[dict[str, Any], int, int]:
+        """POST with retries. Returns the payload, total retries, and 429 retries.
+
+        429 is retried up to ``RATE_LIMIT_TRIES`` tries in total. The wait is
+        ``Retry-After`` in seconds when the provider sends it, otherwise
+        1, 2, 4 … seconds; either is capped at ``RATE_LIMIT_MAX_WAIT``. 5xx keeps
+        ``TRANSPORT_RETRIES`` with 1, 2, 4 … up to 8 seconds.
+        """
+        retries = 0
+        rate_limited = 0
+        server_errors = 0
+        while True:
             try:
                 result = self._transport(outbound)
             except TimeoutError as exc:
-                raise LeagueLLMError("llm timeout", retryable=False, error_type="timeout") from exc
-            if result.status == 429 or 500 <= result.status <= 599:
-                last_status = result.status
-                if attempt >= self._max_retries:
-                    kind = "rate_limit" if result.status == 429 else "provider"
-                    raise LeagueLLMError(
+                error = LeagueLLMError("llm timeout", retryable=False, error_type="timeout")
+                error.retries, error.rate_limit_retries = retries, rate_limited
+                raise error from exc
+            if result.status == 429:
+                if rate_limited >= self._rate_limit_retries:
+                    error = LeagueLLMError(
                         f"provider status {result.status}",
                         retryable=False,
-                        error_type=kind,
+                        error_type="rate_limit",
                     )
-                self._sleep(min(2**attempt, 8))
+                    error.retries, error.rate_limit_retries = retries, rate_limited
+                    raise error
+                self._sleep(rate_limit_wait(result.headers, rate_limited))
+                rate_limited += 1
+                retries += 1
+                continue
+            if 500 <= result.status <= 599:
+                if server_errors >= self._max_retries:
+                    error = LeagueLLMError(
+                        f"provider status {result.status}",
+                        retryable=False,
+                        error_type="provider",
+                    )
+                    error.retries, error.rate_limit_retries = retries, rate_limited
+                    raise error
+                self._sleep(min(2**server_errors, 8))
+                server_errors += 1
+                retries += 1
                 continue
             if result.status in (401, 403):
                 raise LeagueLLMError(
@@ -417,9 +470,7 @@ class LeagueLLMClient:
                     retryable=False,
                     error_type="provider",
                 )
-            return result.payload, attempt
-        kind = "rate_limit" if last_status == 429 else "provider"
-        raise LeagueLLMError(f"provider status {last_status}", retryable=False, error_type=kind)
+            return result.payload, retries, rate_limited
 
     def _emit(self, attributes: dict[str, Any]) -> None:
         if self._tracer is not None:
@@ -428,6 +479,29 @@ class LeagueLLMClient:
         if not tracing_enabled():
             return
         _emit_configured_spans(attributes)
+
+
+def rate_limit_wait(headers: dict[str, str] | None, retry: int) -> float:
+    """Seconds to wait before 429 retry number ``retry`` (0-based).
+
+    ``Retry-After`` is honoured when it is a non-negative number of seconds.
+    An HTTP-date, a negative, or a missing value falls back to ``2**retry``.
+    Either is capped at ``RATE_LIMIT_MAX_WAIT``.
+    """
+    value = None
+    for name, raw in (headers or {}).items():
+        if str(name).lower() == "retry-after":
+            value = raw
+            break
+    wait = float(2**retry)
+    if value is not None:
+        try:
+            parsed = float(str(value).strip())
+        except ValueError:
+            parsed = None
+        if parsed is not None and parsed >= 0 and parsed == parsed and parsed != float("inf"):
+            wait = parsed
+    return min(wait, RATE_LIMIT_MAX_WAIT)
 
 
 def is_ollama_model(model: str) -> bool:
@@ -752,6 +826,46 @@ def decoder_runaway(content: str, finish_reason: str | None) -> bool:
     return False
 
 
+def output_truncated(
+    content: str, finish_reason: str | None, tokens_out: int, max_tokens: int
+) -> bool:
+    """True when a reply that did not parse was cut off by the output cap.
+
+    The provider says ``finish_reason='length'``, or the reply used every one
+    of ``max_tokens``, and the reply stops on non-whitespace text (cut inside
+    the content). A whitespace tail is :func:`decoder_runaway` or stays
+    malformed. The caller uses this only after ``json.loads`` has failed, so a
+    complete reply at the cap is not counted.
+    """
+    if not isinstance(content, str) or not content[-1:].strip():
+        return False
+    return finish_reason == "length" or (max_tokens > 0 and tokens_out >= max_tokens)
+
+
+def _truncated(
+    payload: dict[str, Any],
+    row: Any,
+    *,
+    content: str,
+    finish_reason: str | None,
+    max_tokens: int,
+) -> LeagueLLMError:
+    tokens_in, tokens_out, cost_usd, cost_status = _measured_usage(payload, row)
+    error = LeagueLLMError(
+        "output truncated at the token cap",
+        retryable=False,
+        error_type="output_truncated",
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        cost_usd=cost_usd,
+        cost_status=cost_status,
+        content=content,
+        finish_reason=finish_reason,
+    )
+    error.max_tokens = max_tokens
+    return error
+
+
 def _json_prefix(text: str) -> bool:
     """True when ``text`` is JSON that stopped early, or a complete value."""
     body = text.lstrip()
@@ -828,6 +942,7 @@ def _parse_success(
     served_provider: str,
     max_tokens: int,
     seed_sent: bool = False,
+    rate_limit_retries: int = 0,
 ) -> LeagueLLMResult:
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices:
@@ -848,6 +963,10 @@ def _parse_success(
     except json.JSONDecodeError as exc:
         if decoder_runaway(content, finish):
             raise _runaway(payload, row, content=content, finish_reason=finish) from exc
+        if output_truncated(content, finish, _measured_usage(payload, row)[1], max_tokens):
+            raise _truncated(
+                payload, row, content=content, finish_reason=finish, max_tokens=max_tokens
+            ) from exc
         raise _malformed(payload, row, content=content, normalized=normalized) from exc
     except ValidationError as exc:
         raise _malformed(payload, row, content=content, normalized=normalized) from exc
@@ -874,6 +993,7 @@ def _parse_success(
         content=content,
         normalized=tuple(normalized),
         seed_sent=seed_sent,
+        rate_limit_retries=rate_limit_retries,
     )
 
 

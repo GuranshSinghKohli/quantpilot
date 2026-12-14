@@ -34,6 +34,7 @@ VIEW = "league.lab_twin_days"
 BOOTSTRAP_RESAMPLES = 10_000
 BOOTSTRAP_SEED = 20261211
 CI_LEVEL = 0.95
+MIN_CI_DAYS = 10
 
 # name -> (numerator fields, denominator fields)
 METRICS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
@@ -55,6 +56,7 @@ INFRA_ERRORS = (
     "run_budget",
     "graph_unavailable",
     "decoder_runaway",
+    "output_truncated",
 )
 
 CAVEATS = (
@@ -336,6 +338,13 @@ def equity_path(rows: Sequence[TwinDay]) -> list[tuple[str, str, Decimal | None,
     return out
 
 
+def ci_note(days: int) -> str:
+    """Suffix for an interval line. Below MIN_CI_DAYS session dates the CI is not meaningful."""
+    if days < MIN_CI_DAYS:
+        return f" CI not meaningful (days={days} < {MIN_CI_DAYS})"
+    return ""
+
+
 def _fmt(value) -> str:
     if value is None:
         return "n/a"
@@ -405,6 +414,7 @@ def render_summary(
             lines.append(
                 f"    {metric} diff={_fmt(result.estimate)} "
                 f"ci=[{_fmt(result.low)}, {_fmt(result.high)}] undefined={result.undefined}"
+                + ci_note(len(blocks))
             )
     lines.append("")
     lines.append("pnl (path-dependent, descriptive only, no CI)")

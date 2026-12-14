@@ -88,12 +88,15 @@ _SIZE_MIN = Decimal("0.5")
 _SIZE_MAX = Decimal("100")
 _RAW_LIMIT = 4096
 _SECRET_RE = re.compile(r"Bearer\s+\S+|sk-[A-Za-z0-9_\-]{8,}|lsv2_[A-Za-z0-9_\-]{8,}")
+# Output failures the cycle retries once: malformed JSON and the two engine cases.
+_OUTPUT_ERRORS = frozenset({"malformed", "decoder_runaway", "output_truncated"})
 _MALFORMED_DETAIL = (
     "got text that is not the order JSON, need one JSON object with a proposals list"
 )
 _FIX = {
     "malformed_json": "return one JSON object with a proposals list",
     "decoder_runaway": "close the JSON object and stop; do not emit trailing whitespace",
+    "output_truncated": "the reply hit the output token limit; send fewer, shorter proposals and close the JSON",
     "bad_action": "action must be buy, sell, or hold",
     "bad_size": "size_pct_of_equity must be a number from 0.5 to 100 meaning percent",
     "bad_confidence": "confidence must be from 0 to 1",
@@ -126,6 +129,7 @@ _FIX = {
 class RejectReason(str, Enum):
     MALFORMED_JSON = "malformed_json"
     DECODER_RUNAWAY = "decoder_runaway"
+    OUTPUT_TRUNCATED = "output_truncated"
     BAD_ACTION = "bad_action"
     BAD_SIZE = "bad_size"
     BAD_CONFIDENCE = "bad_confidence"
@@ -1050,7 +1054,7 @@ def _run(
         return _run_budget(started, usage=[], attempts=0)
     usage: list[Usage] = []
     raw: list[dict[str, Any]] = []
-    if first_error is not None and first_error.error_type not in {"malformed", "decoder_runaway"}:
+    if first_error is not None and first_error.error_type not in _OUTPUT_ERRORS:
         usage.append(_usage_from(first_error))
         raw.append(_raw_record(1, None, first_error, []))
         return Finish(
@@ -1182,7 +1186,7 @@ def _retry_malformed(session, **kwargs) -> Finish:
     if error is not None:
         usage.append(_usage_from(error))
         raw.append(_raw_record(2, None, error, getattr(error, "normalized", None)))
-        if error.error_type not in {"malformed", "decoder_runaway"}:
+        if error.error_type not in _OUTPUT_ERRORS:
             return Finish(
                 status="failed",
                 error=error.error_type,
@@ -1396,7 +1400,7 @@ def _judge(session, *, agent, batch: ProposalBatch, **kwargs) -> Finish:
     if error is not None:
         usage.append(_usage_from(error))
         raw.append(_raw_record(2, None, error, getattr(error, "normalized", None)))
-        if error.error_type not in {"malformed", "decoder_runaway"}:
+        if error.error_type not in _OUTPUT_ERRORS:
             return Finish(
                 status="failed",
                 error=error.error_type,
@@ -2411,6 +2415,13 @@ def _raw_record(attempt: int, result, error, normalized, batch=None) -> dict[str
     }
     if batch is not None:
         record["actions"] = [proposal.action for proposal in batch.proposals]
+    source = result if result is not None else error
+    retries = getattr(source, "retries", 0)
+    waited = getattr(source, "rate_limit_retries", 0)
+    if isinstance(retries, int) and retries > 0:
+        record["retries"] = retries
+    if isinstance(waited, int) and waited > 0:
+        record["rate_limit_retries"] = waited
     return record
 
 
@@ -2431,6 +2442,16 @@ def _reject_row(error) -> dict[str, str]:
             "ticker": "",
             "reason": RejectReason.DECODER_RUNAWAY.value,
             "detail": f"tokens_out={tokens} finish_reason={finish}",
+        }
+    if getattr(error, "error_type", None) == "output_truncated":
+        finish = getattr(error, "finish_reason", None) or "missing"
+        return {
+            "ticker": "",
+            "reason": RejectReason.OUTPUT_TRUNCATED.value,
+            "detail": (
+                f"tokens_out={getattr(error, 'tokens_out', 0)} "
+                f"max_tokens={getattr(error, 'max_tokens', 0)} finish_reason={finish}"
+            ),
         }
     return _malformed_row()
 

@@ -106,7 +106,7 @@ def test_section_15_defaults(clean_env: None) -> None:
     assert settings.LEAGUE_CYCLES_ENABLED is True
     assert settings.LEAGUE_ROSTER == ""
     assert settings.LEAGUE_RUN_MAX_USD == Decimal("0.50")
-    assert settings.LEAGUE_CYCLE_MAX_TOKENS == 600
+    assert settings.LEAGUE_CYCLE_MAX_TOKENS == 1000
     assert settings.OLLAMA_BASE_URL == "http://127.0.0.1:11434"
     assert settings.LEAGUE_OLLAMA_TIMEOUT_SECONDS == 240
     assert settings.REPLAY_START_HOUR_ET == 0

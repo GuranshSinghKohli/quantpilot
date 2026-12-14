@@ -194,7 +194,11 @@ def main(argv: list[str] | None = None) -> int:
             names = {listing.ticker for listing in universe.listings}
             edges = load_trade_edges(session, names)
             clients = {
-                str(agent.id): LeagueLLMClient(agent.llm_model, run_spend=spend)
+                str(agent.id): LeagueLLMClient(
+                    agent.llm_model,
+                    run_spend=spend,
+                    budget=desk.LEAGUE_EVAL_DAILY_TOKEN_BUDGET,
+                )
                 for agent, _portfolio in books
             }
             client = _ByAgent(clients)
@@ -217,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             cypher=cypher,
             run_spend=spend,
             schedule=args.schedule,
+            session_factory=SessionLocal,
         )
         wall = time.perf_counter() - started
         bounds = calendar.session_bounds(session_date)

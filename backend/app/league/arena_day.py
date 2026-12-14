@@ -185,6 +185,10 @@ class AgentLine:
     style_dropped: int = 0
     latencies: list[int] = field(default_factory=list)
     cycle_ids: list = field(default_factory=list)
+    called_tokens_in: list[int] = field(default_factory=list)
+    called_tokens_out: list[int] = field(default_factory=list)
+    transport_retries: int = 0
+    rate_limit_retries: int = 0
 
 
 def render_day_report(
@@ -285,6 +289,16 @@ def render_day_report(
     lines.append("latency_p50_ms")
     for model, latency in _latency_p50(agent_lines):
         lines.append(f"  {model} {latency}")
+    lines.append("tokens_per_cycle (cycles that called the model; all attempts summed)")
+    token_lines = _token_lines(agent_lines)
+    lines.extend(token_lines or ["  none"])
+    lines.append(
+        f"transport_retries total={sum(line.transport_retries for line in agent_lines)} "
+        f"rate_limit={sum(line.rate_limit_retries for line in agent_lines)} "
+        "(429 waits honour Retry-After, max 4 tries, max 60s each)"
+    )
+    for model, (retries, waited) in _retries_by_model(agent_lines):
+        lines.append(f"  {model} retries={retries} rate_limit={waited}")
     lines.append("equity")
     for line in agent_lines:
         equity = "missing" if line.equity is None else f"{line.equity:.4f}"
@@ -336,6 +350,10 @@ def _agent_line(
             line.retries += 1
         line.tokens_in += int(cycle.tokens_in or 0)
         line.tokens_out += int(cycle.tokens_out or 0)
+        if cycle.attempts and cycle.attempts > 0:
+            line.called_tokens_in.append(int(cycle.tokens_in or 0))
+            line.called_tokens_out.append(int(cycle.tokens_out or 0))
+        _count_retries(line, cycle.attempts_raw)
         line.cycle_ids.append(cycle.id)
         if cycle.style_dropped:
             line.style_dropped += 1
@@ -418,25 +436,79 @@ def _normalized_totals(lines: list[AgentLine]) -> tuple[int, dict[str, int]]:
     return sum(forms.values()), forms
 
 
-_ENGINE = frozenset({"decoder_runaway"})
+_ENGINE = frozenset({"decoder_runaway", "output_truncated"})
 
 
 def _infra_lines(agent_lines: list[AgentLine]) -> list[str]:
     """Engine failures by model and the price-file pin. Format rates omit these."""
     catalog = load_price_catalog()
-    totals: dict[tuple[str, str], int] = {}
+    totals: dict[tuple[str, str], dict[str, int]] = {}
     for line in agent_lines:
-        count = line.infra.get("decoder_runaway", 0)
-        if count <= 0:
-            continue
         row = catalog.get(line.model)
         provider = row.provider_order[0] if row is not None and row.provider_order else "unpinned"
-        key = (line.model, provider)
-        totals[key] = totals.get(key, 0) + count
+        for reason in sorted(_ENGINE):
+            count = line.infra.get(reason, 0)
+            if count <= 0:
+                continue
+            bucket = totals.setdefault((line.model, provider), {})
+            bucket[reason] = bucket.get(reason, 0) + count
     return [
-        f"  {model} {provider} decoder_runaway={count}"
-        for (model, provider), count in sorted(totals.items())
+        f"  {model} {provider} " + " ".join(f"{reason}={count}" for reason, count in sorted(counts.items()))
+        for (model, provider), counts in sorted(totals.items())
     ]
+
+
+def _count_retries(line: AgentLine, rows) -> None:
+    if not isinstance(rows, list):
+        return
+    for record in rows:
+        if not isinstance(record, dict):
+            continue
+        retries = record.get("retries")
+        waited = record.get("rate_limit_retries")
+        if isinstance(retries, int) and retries > 0:
+            line.transport_retries += retries
+        if isinstance(waited, int) and waited > 0:
+            line.rate_limit_retries += waited
+
+
+def _retries_by_model(lines: list[AgentLine]) -> list[tuple[str, tuple[int, int]]]:
+    merged: dict[str, list[int]] = {}
+    for line in lines:
+        bucket = merged.setdefault(line.model, [0, 0])
+        bucket[0] += line.transport_retries
+        bucket[1] += line.rate_limit_retries
+    return [(model, (pair[0], pair[1])) for model, pair in sorted(merged.items())]
+
+
+def nearest_rank(values: list[int], percent: int) -> int:
+    """Nearest-rank percentile: the smallest value with ``percent``% at or below it."""
+    if not values:
+        raise ValueError("values must not be empty")
+    if not 0 < percent <= 100:
+        raise ValueError("percent must be in (0, 100]")
+    ordered = sorted(values)
+    return ordered[(len(ordered) * percent + 99) // 100 - 1]
+
+
+def _token_lines(lines: list[AgentLine]) -> list[str]:
+    tokens_in: dict[str, list[int]] = {}
+    tokens_out: dict[str, list[int]] = {}
+    for line in lines:
+        tokens_in.setdefault(line.model, []).extend(line.called_tokens_in)
+        tokens_out.setdefault(line.model, []).extend(line.called_tokens_out)
+    found = []
+    for model in sorted(tokens_in):
+        seen_in = tokens_in[model]
+        seen_out = tokens_out[model]
+        if not seen_in:
+            continue
+        found.append(
+            f"  {model} cycles={len(seen_in)} "
+            f"in_p50={nearest_rank(seen_in, 50)} in_p95={nearest_rank(seen_in, 95)} "
+            f"out_p50={nearest_rank(seen_out, 50)} out_p95={nearest_rank(seen_out, 95)}"
+        )
+    return found
 
 
 def _count_reasons(

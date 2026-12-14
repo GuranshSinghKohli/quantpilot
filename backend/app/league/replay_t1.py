@@ -39,10 +39,12 @@ bars: the slot and event claims already own that.
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -52,6 +54,7 @@ from app.league.config import LeagueSettings
 from app.league.corporate import apply_due_splits
 from app.league.cycle import load_slot_events, run_event_cycle, run_slot_cycle
 from app.league.jobs import fill_open_orders, submit_stop_losses, write_equity_snapshot
+from app.league.llm import is_ollama_model
 from app.league.locks import MemoryLock
 from app.league.market.daily_closes import eod_available, ready_sessions
 from app.league.market.massive_data import fetch_minute_bars
@@ -105,6 +108,59 @@ def replay_ready(now: datetime, settings: LeagueSettings | None = None) -> bool:
 
 
 SCHEDULES = ("game", "eval")
+OLLAMA_LANE = "ollama"
+
+
+def model_limits(spec: str) -> dict[str, int]:
+    """Parse ``LEAGUE_MODEL_CONCURRENCY``: ``model=limit`` pairs, comma separated."""
+    limits: dict[str, int] = {}
+    for part in (spec or "").split(","):
+        item = part.strip()
+        if not item:
+            continue
+        model, sep, raw = item.rpartition("=")
+        model = model.strip()
+        if not sep or not model:
+            raise ValueError(f"LEAGUE_MODEL_CONCURRENCY entry must be model=limit: {item!r}")
+        try:
+            limit = int(raw.strip())
+        except ValueError as exc:
+            raise ValueError(f"LEAGUE_MODEL_CONCURRENCY limit is not an integer: {item!r}") from exc
+        if limit < 1:
+            raise ValueError(f"LEAGUE_MODEL_CONCURRENCY limit must be at least 1: {item!r}")
+        if model in limits:
+            raise ValueError(f"LEAGUE_MODEL_CONCURRENCY lists {model!r} twice")
+        limits[model] = limit
+    return limits
+
+
+class ModelLanes:
+    """One semaphore per model. Every Ollama model shares one lane of width 1.
+
+    An unlisted cloud model gets width 1.
+    """
+
+    def __init__(self, limits: dict[str, int]) -> None:
+        self._limits = dict(limits)
+        self._lanes: dict[str, threading.BoundedSemaphore] = {}
+        self._lock = threading.Lock()
+
+    def key(self, model: str) -> str:
+        return OLLAMA_LANE if is_ollama_model(model) else model
+
+    def width(self, model: str) -> int:
+        if is_ollama_model(model):
+            return 1
+        return self._limits.get(model, 1)
+
+    def lane(self, model: str) -> threading.BoundedSemaphore:
+        key = self.key(model)
+        with self._lock:
+            found = self._lanes.get(key)
+            if found is None:
+                found = threading.BoundedSemaphore(self.width(model))
+                self._lanes[key] = found
+            return found
 
 
 def mode_line(schedule: str) -> str:
@@ -248,6 +304,8 @@ def run_replay_t1(
     news_edges: Sequence = (),
     run_spend: Any = None,
     schedule: str = "game",
+    session_factory: Callable[[], Session] | None = None,
+    workers: int | None = None,
     **cycle_kwargs: Any,
 ) -> ReplayReport:
     """Replay one completed session. ``now`` is the wall clock.
@@ -259,12 +317,25 @@ def run_replay_t1(
     and the walk. ``fetch=False`` skips Massive entirely.
     ``schedule='eval'`` runs the five evaluation slots with their top impact
     events and no event-triggered cycles; ``'game'`` replays the live schedule.
+
+    Each agent's daily token budget is ``LEAGUE_EVAL_DAILY_TOKEN_BUDGET`` unless
+    the caller passes ``budget``. With ``session_factory`` and more than one
+    worker (default ``LEAGUE_REPLAY_WORKERS``), the cycles of one slot run on a
+    thread pool, one database session per cycle, at most
+    ``LEAGUE_MODEL_CONCURRENCY`` at a time per model and one Ollama cycle at a
+    time. Fills and stop-loss still run after the whole slot, in the main session.
     """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     if schedule not in SCHEDULES:
         raise ValueError(f"schedule must be game or eval: {schedule!r}")
     desk = settings if settings is not None else cycle_kwargs.get("settings") or LeagueSettings()
+    pool_size = desk.LEAGUE_REPLAY_WORKERS if workers is None else workers
+    if pool_size < 1:
+        raise ValueError("workers must be at least 1")
+    lanes = ModelLanes(model_limits(desk.LEAGUE_MODEL_CONCURRENCY))
+    cycle_kwargs = dict(cycle_kwargs)
+    cycle_kwargs.setdefault("budget", desk.LEAGUE_EVAL_DAILY_TOKEN_BUDGET)
     if on is None:
         if not replay_ready(now, desk):
             raise ReplayNotReady("replay starts at the configured New York time")
@@ -364,6 +435,9 @@ def run_replay_t1(
             settings=desk,
             calendar=calendar,
             run_spend=run_spend,
+            session_factory=session_factory,
+            workers=pool_size,
+            lanes=lanes,
         )
         if fetch:
             on_demand += _ensure_bars(
@@ -435,6 +509,9 @@ def _run_moment(
     settings,
     calendar,
     run_spend=None,
+    session_factory: Callable[[], Session] | None = None,
+    workers: int = 1,
+    lanes: ModelLanes | None = None,
 ) -> int:
     kwargs = dict(cycle_kwargs)
     kwargs.pop("mode", None)
@@ -442,20 +519,17 @@ def _run_moment(
     kwargs.pop("settings", None)
     kwargs.setdefault("calendar", calendar)
     desk = settings
-    ran = 0
     window = None
+    slot_key = None
     if kind == "eval_slot":
         slot_key, after = payload
         window = load_slot_events(
             session, after=after, game_time=game_time, news_text=kwargs.get("news_text")
         )
-    for agent, portfolio_id in zip(agents, portfolio_ids, strict=True):
-        if run_spend is not None and run_spend.stopped:
-            break
-        if kind == "event" and isinstance(interest, set) and interest.isdisjoint(_event_names(payload)):
-            continue
+
+    def cycle(db, agent, portfolio_id) -> None:
         common = dict(
-            session=session,
+            session=db,
             agent=agent,
             portfolio_id=portfolio_id,
             game_time=game_time,
@@ -471,7 +545,49 @@ def _run_moment(
             run_slot_cycle(**common, slot_key=slot_key, slot_events=window)
         else:
             run_event_cycle(**common, event=payload)
-        ran += 1
+
+    def stopped() -> bool:
+        return run_spend is not None and run_spend.stopped
+
+    chosen = [
+        (agent, portfolio_id)
+        for agent, portfolio_id in zip(agents, portfolio_ids, strict=True)
+        if not (
+            kind == "event"
+            and isinstance(interest, set)
+            and interest.isdisjoint(_event_names(payload))
+        )
+    ]
+    if workers <= 1 or session_factory is None or len(chosen) <= 1:
+        ran = 0
+        for agent, portfolio_id in chosen:
+            if stopped():
+                break
+            cycle(session, agent, portfolio_id)
+            ran += 1
+        return ran
+    # Workers read committed rows only, so the main session's writes go first.
+    session.commit()
+    plan = [(type(agent), agent.id, agent.llm_model, portfolio_id) for agent, portfolio_id in chosen]
+    gate = lanes if lanes is not None else ModelLanes({})
+
+    def one(item) -> int:
+        model_type, agent_id, model, portfolio_id = item
+        if stopped():
+            return 0
+        with gate.lane(model):
+            if stopped():
+                return 0
+            db = session_factory()
+            try:
+                cycle(db, db.get(model_type, agent_id), portfolio_id)
+            finally:
+                db.close()
+        return 1
+
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="replay-slot") as pool:
+        ran = sum(pool.map(one, plan))
+    session.expire_all()
     return ran
 
 
