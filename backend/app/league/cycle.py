@@ -75,7 +75,7 @@ from app.pipeline.metrics import Metrics
 
 logger = get_logger("league.cycle")
 
-OUTPUT_SCHEMA_VERSION = "order-proposal-v3"
+OUTPUT_SCHEMA_VERSION = "order-proposal-v4"
 ORDERS_TOPIC = "orders.proposed"
 ABANDON_AFTER = timedelta(minutes=10)
 _NY = ZoneInfo("America/New_York")
@@ -204,7 +204,7 @@ action is buy, sell, or hold. hold places no order.
 size_pct: number from 0.5 to 100 meaning percent; 10 means 10%.
 On a buy that percent is of equity. On a sell it is of the current position.
 summary is at most 280 characters. confidence is from 0 to 1.
-An empty proposals list means hold.
+Return at most 3 proposals. An empty proposals list means hold.
 Style emphasis: {style}. Risk level: {risk}."""
 
 UNGROUNDED_SYSTEM = """You are a paper-trading research agent. Return one JSON object and nothing else.
@@ -216,7 +216,7 @@ action is buy, sell, or hold. hold places no order.
 size_pct: number from 0.5 to 100 meaning percent; 10 means 10%.
 On a buy that percent is of equity. On a sell it is of the current position.
 summary is at most 280 characters. confidence is from 0 to 1.
-An empty proposals list means hold.
+Return at most 3 proposals. An empty proposals list means hold.
 Style emphasis: {style}. Risk level: {risk}."""
 
 USER_TEMPLATE = """game_time: {game_time}

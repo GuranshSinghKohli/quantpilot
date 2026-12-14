@@ -87,7 +87,7 @@ class LeagueSettings(BaseSettings):
     LEAGUE_REPLAY_WORKERS: int = Field(default=4, ge=1, le=32)
     # model=limit pairs. An unlisted cloud model gets 1; every Ollama model shares one lane.
     LEAGUE_MODEL_CONCURRENCY: str = (
-        "mistralai/mistral-small-24b-instruct-2501=2,openai/gpt-4o-mini=4"
+        "mistralai/mistral-small-24b-instruct-2501=1,openai/gpt-4o-mini=4"
     )
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     LEAGUE_OLLAMA_TIMEOUT_SECONDS: float = 240

@@ -40,6 +40,8 @@ TRANSPORT_RETRIES = 2
 # 429: at most this many tries in total, each wait capped at RATE_LIMIT_MAX_WAIT seconds.
 RATE_LIMIT_TRIES = 4
 RATE_LIMIT_MAX_WAIT = 60.0
+# The order schema and both system prompts cap one reply at this many proposals.
+MAX_PROPOSALS = 3
 TIMEOUT_SECONDS = 30.0
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 _OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -683,7 +685,7 @@ def order_proposal_schema() -> dict[str, Any]:
         "type": "object",
         "additionalProperties": False,
         "properties": {
-            "proposals": {"type": "array", "items": proposal},
+            "proposals": {"type": "array", "items": proposal, "maxItems": MAX_PROPOSALS},
         },
         "required": ["proposals"],
     }
@@ -957,6 +959,9 @@ def _parse_success(
         if schema.__name__ == "ProposalBatch":
             parsed = json.loads(content, parse_float=Decimal)
             normalized = normalize_proposal_sizes(parsed)
+            listed = parsed.get("proposals") if isinstance(parsed, dict) else None
+            if isinstance(listed, list) and len(listed) > MAX_PROPOSALS:
+                raise _malformed(payload, row, content=content, normalized=normalized)
         else:
             parsed = json.loads(content)
         data = schema.model_validate(parsed)

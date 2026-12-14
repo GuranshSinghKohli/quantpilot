@@ -189,6 +189,7 @@ class AgentLine:
     called_tokens_out: list[int] = field(default_factory=list)
     transport_retries: int = 0
     rate_limit_retries: int = 0
+    rate_limit_final: int = 0
 
 
 def render_day_report(
@@ -254,6 +255,8 @@ def render_day_report(
         "orders "
         + " ".join(f"{name}={count}" for name, count in orders.items())
     )
+    lines.append("rate_limit_by_model (429 retries; cycles that still ended rate_limit; cycles that called the model)")
+    lines.extend(_rate_limit_lines(agent_lines) or ["  none"])
     lines.append("shadow_first_attempt")
     for line in agent_lines:
         shadow = " ".join(f"{name}={line.shadow[name]}" for name in _SHADOW)
@@ -346,6 +349,8 @@ def _agent_line(
             line.holds += 1
         if cycle.error == "no_news":
             line.no_news += 1
+        if cycle.error == "rate_limit":
+            line.rate_limit_final += 1
         if cycle.attempts >= 2:
             line.retries += 1
         line.tokens_in += int(cycle.tokens_in or 0)
@@ -479,6 +484,19 @@ def _retries_by_model(lines: list[AgentLine]) -> list[tuple[str, tuple[int, int]
         bucket[0] += line.transport_retries
         bucket[1] += line.rate_limit_retries
     return [(model, (pair[0], pair[1])) for model, pair in sorted(merged.items())]
+
+
+def _rate_limit_lines(lines: list[AgentLine]) -> list[str]:
+    merged: dict[str, list[int]] = {}
+    for line in lines:
+        bucket = merged.setdefault(line.model, [0, 0, 0])
+        bucket[0] += line.rate_limit_retries
+        bucket[1] += line.rate_limit_final
+        bucket[2] += len(line.called_tokens_in)
+    return [
+        f"  {model} rate_limit_retries={retries} rate_limit_final={final} called={called}"
+        for model, (retries, final, called) in sorted(merged.items())
+    ]
 
 
 def nearest_rank(values: list[int], percent: int) -> int:

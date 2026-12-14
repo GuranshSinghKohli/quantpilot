@@ -142,7 +142,7 @@ def test_eval_budget_defaults_and_live_keeps_sixty_thousand(monkeypatch) -> None
     assert desk.AGENT_DAILY_TOKEN_BUDGET == 60_000
     assert desk.LEAGUE_CYCLE_MAX_TOKENS == 1000
     assert desk.LEAGUE_REPLAY_WORKERS == 4
-    assert model_limits(desk.LEAGUE_MODEL_CONCURRENCY) == {MISTRAL: 2, GPT: 4}
+    assert model_limits(desk.LEAGUE_MODEL_CONCURRENCY) == {MISTRAL: 1, GPT: 4}
     with pytest.raises(ValueError):
         LeagueSettings(LEAGUE_EVAL_DAILY_TOKEN_BUDGET=0)
 
