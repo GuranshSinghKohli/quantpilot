@@ -47,7 +47,7 @@ from decimal import Decimal
 from typing import Any, Callable, Sequence
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.league.config import LeagueSettings
@@ -59,7 +59,7 @@ from app.league.locks import MemoryLock
 from app.league.market.daily_closes import eod_available, ready_sessions
 from app.league.market.massive_data import fetch_minute_bars
 from app.league.market.refresh import refresh_market
-from app.league.models import ImpactEvent, Order, Position
+from app.league.models import AgentCycle, ImpactEvent, Order, Position, Rationale
 from app.league.repo.bars import upsert_bars
 from app.league.schedule import EVAL_SLOT_TIMES, SLOT_TIMES, slot_key_at
 
@@ -86,6 +86,8 @@ class ReplayReport:
     run_spent_usd: Decimal | None = None
     run_cap_usd: Decimal | None = None
     run_stopped: bool = False
+    recovered_running: int = 0
+    skipped_moments: int = 0
 
 
 # ret_20d divides the newest close by the close 21 sessions earlier.
@@ -287,6 +289,73 @@ def required_close_dates(calendar, session_date: date) -> frozenset[date]:
     return frozenset(found)
 
 
+_TERMINAL = ("completed", "failed")
+
+
+def recover_interrupted(session: Session, agents: Sequence, session_date: date, calendar) -> int:
+    """Delete this session's replay claims that a crashed process left ``running``.
+
+    A replay is the only writer for its books, so a ``running`` row seen before
+    the walk starts belongs to a process that died mid-cycle. A cycle's orders,
+    rationales and final status commit together, so such a row owns nothing and
+    the slot runs again from the start. A row that somehow owns an order is kept.
+    """
+    bounds = calendar.session_bounds(session_date)
+    ids = [agent.id for agent in agents]
+    if bounds is None or not ids:
+        return 0
+    opened, closed = bounds
+    rows = session.scalars(
+        select(AgentCycle).where(
+            AgentCycle.agent_id.in_(ids),
+            AgentCycle.run_mode == "replay_t1",
+            AgentCycle.status == "running",
+            or_(
+                AgentCycle.slot_key.startswith(f"{session_date.isoformat()}/"),
+                and_(
+                    AgentCycle.slot_key.is_(None),
+                    AgentCycle.started_at >= opened,
+                    AgentCycle.started_at < closed,
+                ),
+            ),
+        )
+    ).all()
+    removed = 0
+    for row in rows:
+        owned = session.scalar(select(Order.id).where(Order.cycle_id == row.id).limit(1))
+        if owned is None:
+            owned = session.scalar(select(Rationale.id).where(Rationale.cycle_id == row.id).limit(1))
+        if owned is not None:
+            continue
+        session.delete(row)
+        removed += 1
+    session.commit()
+    return removed
+
+
+def moment_done(session: Session, kind: str, payload: Any, agents: Sequence, interest) -> bool:
+    """True when every agent this moment routes to already has a finished cycle for it."""
+    ids = [
+        agent.id
+        for agent in agents
+        if not (kind == "event" and isinstance(interest, set) and interest.isdisjoint(_event_names(payload)))
+    ]
+    if not ids:
+        return True
+    if kind == "eval_slot":
+        match = AgentCycle.slot_key == payload[0]
+    elif kind == "slot":
+        match = AgentCycle.slot_key == payload
+    else:
+        match = AgentCycle.event_id == str(payload.id)
+    finished = session.scalar(
+        select(func.count()).select_from(AgentCycle).where(
+            AgentCycle.agent_id.in_(ids), match, AgentCycle.status.in_(_TERMINAL)
+        )
+    )
+    return int(finished or 0) == len(ids)
+
+
 def run_replay_t1(
     session: Session,
     *,
@@ -418,8 +487,26 @@ def run_replay_t1(
     cycles = 0
     on_demand = 0
     lock = MemoryLock()
-    for moment, kind, payload in cycle_moments(calendar, session_date, events, schedule):
+    recovered = recover_interrupted(session, agents, session_date, calendar)
+    moments = cycle_moments(calendar, session_date, events, schedule)
+    first_open = next(
+        (
+            index
+            for index, (_moment, kind, payload) in enumerate(moments)
+            if not moment_done(session, kind, payload, agents, interest)
+        ),
+        len(moments),
+    )
+    # A resumed day skips the moments a crashed run finished. Their fills and
+    # stop-losses already ran at their own clocks; rerunning them at a morning
+    # clock would check afternoon positions against morning prices. The last
+    # finished moment still runs: its cycles are already claimed, and its fill
+    # and stop-loss pass is idempotent at that clock.
+    skip_before = max(first_open - 1, 0)
+    for index, (moment, kind, payload) in enumerate(moments):
         clock.set(moment)
+        if index < skip_before:
+            continue
         if run_spend is not None and run_spend.stopped:
             break
         cycles += _run_moment(
@@ -492,6 +579,8 @@ def run_replay_t1(
         run_spent_usd=None if run_spend is None else run_spend.spent,
         run_cap_usd=None if run_spend is None else run_spend.cap,
         run_stopped=False if run_spend is None else bool(run_spend.stopped),
+        recovered_running=recovered,
+        skipped_moments=skip_before,
     )
 
 

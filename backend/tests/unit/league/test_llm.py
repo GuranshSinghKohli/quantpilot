@@ -470,14 +470,15 @@ def test_retries_timeout_and_malformed_json() -> None:
     assert caught.value.error_type == "rate_limit"
     assert len(exhausted.calls) == 3
 
-    timed = Script([TimeoutError("slow")])
+    timed = Script([TimeoutError("slow"), TimeoutError("slow"), TimeoutError("slow")])
     before = len(slept)
     client, _tracer = _client("openai/gpt-4o-mini", timed, sleep=slept.append)
     with pytest.raises(LeagueLLMError) as caught:
         _call(client)
-    assert caught.value.error_type == "timeout"
-    assert len(slept) == before
-    assert len(timed.calls) == 1
+    assert caught.value.error_type == "provider"
+    assert "timeout" in str(caught.value)
+    assert slept[before:] == [1, 2]
+    assert len(timed.calls) == 3
 
     broken = Script([_ok(content="not-json")])
     client, _tracer = _client("openai/gpt-4o-mini", broken)
@@ -997,7 +998,7 @@ def test_run_cap_refuses_the_call_and_unknown_keeps_the_listed_max() -> None:
     client, _tracer = _client("google/gemma-3-12b-it", timed_out, run_spend=spend, max_retries=0)
     with pytest.raises(LeagueLLMError) as caught:
         _call(client)
-    assert caught.value.error_type == "timeout"
+    assert caught.value.error_type == "provider"
     assert len(timed_out.calls) == 1
     assert spend.spent == ceiling
     follow = Script([_ok()])

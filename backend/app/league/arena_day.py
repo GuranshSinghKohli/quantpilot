@@ -224,6 +224,10 @@ def render_day_report(
         f"skipped_not_available {replay.skipped_not_available}",
         *[f"  {day.isoformat()} {status}" for day, status in replay.skipped],
         f"events_stored {replay.events_stored}",
+        (
+            f"resume recovered_running={replay.recovered_running} skipped_moments={replay.skipped_moments} "
+            "(running claims left by a crashed run are re-run; finished slots are not re-walked)"
+        ),
         _run_cap_line(replay),
         "cycles",
     ]

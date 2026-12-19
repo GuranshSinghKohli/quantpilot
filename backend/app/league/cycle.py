@@ -2422,6 +2422,9 @@ def _raw_record(attempt: int, result, error, normalized, batch=None) -> dict[str
         record["retries"] = retries
     if isinstance(waited, int) and waited > 0:
         record["rate_limit_retries"] = waited
+    dropped = getattr(source, "network_retries", 0)
+    if isinstance(dropped, int) and dropped > 0:
+        record["network_retries"] = dropped
     return record
 
 

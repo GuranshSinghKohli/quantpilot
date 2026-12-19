@@ -8,12 +8,15 @@ ratio inside the forward window still lands. A ticker that already has
 ``split_status`` does not suppress that request.
 
 ``required`` is the set of dates a replay cannot run without (the session
-itself and its style-window closes). A 403, an "end of day" refusal, or a
-grouped body whose status is not the documented complete value ``OK`` on
-any other date is logged, counted as ``skipped_not_available`` with that
-status, and does not abort the caller. The same response on a required
-date raises :class:`MarketDataUnavailable` and the message names the date
-and the status. An auth failure or a transport failure still aborts.
+itself and its style-window closes). When every required date is already
+stored, no grouped close is requested at all. A 403, an "end of day"
+refusal, a grouped body whose status is not the documented complete value
+``OK``, or a transport failure that outlived the client's retries (DNS,
+reset, timeout) on any other date is logged, counted as
+``skipped_not_available`` with that status, and does not abort the caller.
+The same failure on a required date raises :class:`MarketDataUnavailable`
+and the message names the date and the status. An auth failure still aborts.
+Splits are still requested on every call.
 """
 
 from __future__ import annotations
@@ -69,6 +72,26 @@ def _unavailable(exc: BaseException) -> bool:
     return isinstance(provider_status, str) and bool(provider_status)
 
 
+def _network(exc: BaseException) -> bool:
+    """A transport failure that outlived the client's retries: DNS, reset, timeout."""
+    from app.pipeline.errors import RetryExhausted
+
+    if isinstance(exc, RetryExhausted):
+        return True
+    try:
+        import httpx
+    except ImportError:  # pragma: no cover - httpx is a backend dependency
+        httpx = None
+    if httpx is not None and isinstance(exc, httpx.TransportError):
+        return True
+    return isinstance(exc, OSError)
+
+
+def _network_label(exc: BaseException) -> str:
+    last = getattr(exc, "last_error", None)
+    return f"network:{type(last if isinstance(last, BaseException) else exc).__name__}"
+
+
 def _status_label(exc: BaseException) -> str:
     provider_status = getattr(exc, "provider_status", None)
     if isinstance(provider_status, str) and provider_status:
@@ -110,6 +133,8 @@ def refresh_market(
     dates: list[date] = []
     cursor = today
     skipped_rows: list[tuple[date, str]] = []
+    if needed and all(session_is_stored(session, day) for day in needed):
+        cursor = start - timedelta(days=1)
     while cursor >= start:
         if (
             calendar.session_bounds(cursor) is not None
@@ -120,8 +145,9 @@ def refresh_market(
                 rows, used = fetch_grouped_close(client, cursor, universe, base_url=base_url)
             except Exception as exc:
                 optional = needed is not None and cursor not in needed
-                label = _status_label(exc)
-                if optional and _unavailable(exc):
+                network = _network(exc)
+                label = _network_label(exc) if network else _status_label(exc)
+                if optional and (_unavailable(exc) or network):
                     skipped += 1
                     skipped_rows.append((cursor, label))
                     logger.warning(

@@ -7,12 +7,14 @@ is refused. Tests pass a fake transport. The live smoke test is opt-in.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
 import re
 import threading
 import time
+import urllib.error
 from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -42,6 +44,9 @@ RATE_LIMIT_TRIES = 4
 RATE_LIMIT_MAX_WAIT = 60.0
 # The order schema and both system prompts cap one reply at this many proposals.
 MAX_PROPOSALS = 3
+# OSError covers URLError (DNS, refused), ConnectionResetError, ssl.SSLError and
+# socket timeouts; HTTPException covers RemoteDisconnected and IncompleteRead.
+TRANSIENT_NETWORK_ERRORS = (OSError, http.client.HTTPException)
 TIMEOUT_SECONDS = 30.0
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 _OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -219,13 +224,6 @@ def urllib_transport(request: Outbound) -> HTTPResult:
         if retry_after is not None:
             headers["Retry-After"] = str(retry_after)
         return HTTPResult(exc.code, payload, headers)
-    except TimeoutError:
-        raise
-    except urllib.error.URLError as exc:
-        reason = exc.reason
-        if isinstance(reason, TimeoutError) or "timed out" in str(reason).lower():
-            raise TimeoutError("llm timeout") from exc
-        raise LeagueLLMError("provider connection failed", retryable=False, error_type="provider") from exc
 
 
 class LeagueLLMClient:
@@ -421,19 +419,32 @@ class LeagueLLMClient:
 
         429 is retried up to ``RATE_LIMIT_TRIES`` tries in total. The wait is
         ``Retry-After`` in seconds when the provider sends it, otherwise
-        1, 2, 4 … seconds; either is capped at ``RATE_LIMIT_MAX_WAIT``. 5xx keeps
+        1, 2, 4 … seconds; either is capped at ``RATE_LIMIT_MAX_WAIT``. A dropped
+        connection, reset, DNS or TLS failure, or socket timeout gets the same
+        tries and waits, then raises ``error_type='provider'``. 5xx keeps
         ``TRANSPORT_RETRIES`` with 1, 2, 4 … up to 8 seconds.
         """
         retries = 0
         rate_limited = 0
         server_errors = 0
+        dropped = 0
         while True:
             try:
                 result = self._transport(outbound)
-            except TimeoutError as exc:
-                error = LeagueLLMError("llm timeout", retryable=False, error_type="timeout")
-                error.retries, error.rate_limit_retries = retries, rate_limited
-                raise error from exc
+            except TRANSIENT_NETWORK_ERRORS as exc:
+                if dropped >= self._rate_limit_retries:
+                    error = LeagueLLMError(
+                        f"provider network failure ({network_label(exc)}) after {dropped + 1} tries",
+                        retryable=False,
+                        error_type="provider",
+                    )
+                    error.retries, error.rate_limit_retries = retries, rate_limited
+                    error.network_retries = dropped
+                    raise error from exc
+                self._sleep(rate_limit_wait(None, dropped))
+                dropped += 1
+                retries += 1
+                continue
             if result.status == 429:
                 if rate_limited >= self._rate_limit_retries:
                     error = LeagueLLMError(
@@ -481,6 +492,16 @@ class LeagueLLMClient:
         if not tracing_enabled():
             return
         _emit_configured_spans(attributes)
+
+
+def network_label(exc: BaseException) -> str:
+    """``timeout`` for any socket or URL timeout, otherwise the exception class name."""
+    reason = getattr(exc, "reason", None)
+    if isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError):
+        return "timeout"
+    if isinstance(exc, urllib.error.URLError) and isinstance(reason, BaseException):
+        return f"URLError:{type(reason).__name__}"
+    return type(exc).__name__
 
 
 def rate_limit_wait(headers: dict[str, str] | None, retry: int) -> float:
