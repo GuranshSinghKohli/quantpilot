@@ -105,6 +105,61 @@ def test_candidate_without_evidence_or_source_rejected(db):
         )
 
 
+def test_customer_cue_is_a_tuple_and_matches_the_word_only(db):
+    """A cue written as ("customer") without a comma is the string, not a tuple.
+
+    Iterating that string treats the letter "c" as a cue, so any excerpt that
+    contains "c" becomes CUSTOMER_OF. The cues must be tuples of whole words.
+    """
+    from app.graph.candidates import _CUES, evidence_explicitly_states
+
+    for name, cues in _CUES.items():
+        assert isinstance(cues, tuple), name
+        for cue in cues:
+            assert isinstance(cue, str) and len(cue) > 1, (name, cue)
+    assert evidence_explicitly_states(
+        "NVIDIA is a customer of TSMC.", RelationshipType.CUSTOMER_OF, "cue"
+    )
+    assert not evidence_explicitly_states(
+        "Both companies reported earnings on the same morning.",
+        RelationshipType.CUSTOMER_OF,
+        "cue",
+    )
+    nvda, tsm = _companies(db)
+    source, ev = _evidence(db, "NVIDIA is a customer of TSMC.", "https://example.com/customer-word")
+    row, created = svc.propose(
+        db,
+        CandidateProposal(
+            from_entity=EntityRef(entity_id=nvda.entity_id),
+            relationship_type=RelationshipType.CUSTOMER_OF,
+            to_entity=EntityRef(entity_id=tsm.entity_id),
+            source_id=source.id,
+            evidence_id=ev.id,
+            confidence=0.6,
+        ),
+    )
+    assert created and row.status == CandidateStatus.PENDING.value
+    source, ev = _evidence(
+        db,
+        "Both companies reported earnings on the same morning.",
+        "https://example.com/no-cue-word",
+    )
+    with pytest.raises(EvidenceInsufficient):
+        svc.propose(
+            db,
+            CandidateProposal(
+                from_entity=EntityRef(entity_id=nvda.entity_id),
+                relationship_type=RelationshipType.CUSTOMER_OF,
+                to_entity=EntityRef(entity_id=tsm.entity_id),
+                source_id=source.id,
+                evidence_id=ev.id,
+                confidence=0.6,
+            ),
+        )
+    assert db.query(RelationshipCandidateRecord).count() == 1
+    assert db.query(Relationship).count() == 0
+
+
 def test_co_mention_is_not_enough_for_a_candidate(db):
     nvda, tsm = _companies(db)
     source, ev = _evidence(

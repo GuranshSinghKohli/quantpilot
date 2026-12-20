@@ -9,3 +9,9 @@ The case expects `DEAD_LETTERED` / `hash_mismatch`. It tries to tamper the publi
 The published JSON does not contain those bytes. Volume is a six-decimal `Decimal`, and the wire value is `"volume":"10000.000000"`. The replace matches nothing, so the message is unchanged and the hash still agrees with the record.
 
 Not a League bug. Fix it on its own branch.
+
+## Research cue extractor still matches substrings
+
+`backend/app/graph/candidates.py` still treats relationship cues as substrings. A cue written as a string, or a short stem such as `invest` or `suppl`, matches inside unrelated words. League step 2.0f measured that approach on the stored news excerpts: 9,782 of 9,783 edges were spurious and were retracted. The arena graph is the GICS `COMPETES_WITH` graph only. News extraction is paused.
+
+Not fixed here. Fix it on the research branch.

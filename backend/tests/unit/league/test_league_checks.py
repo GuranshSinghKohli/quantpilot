@@ -217,9 +217,9 @@ def test_rationale_confidence_news_and_cycle_are_rejected(league_conn) -> None:
         "ck_rationales_confidence",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, :cycle_id, 'because', -0.01, ARRAY['n1'], '["n1"]'::jsonb, true, false)
+            (:id, :cycle_id, 'because', -0.01, ARRAY['n1'], '["n1"]'::jsonb, true, false, 'path')
         """,
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4()), **ids},
     )
@@ -228,9 +228,9 @@ def test_rationale_confidence_news_and_cycle_are_rejected(league_conn) -> None:
         "ck_rationales_confidence",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, :cycle_id, 'because', 1.01, ARRAY['n1'], '["n1"]'::jsonb, true, false)
+            (:id, :cycle_id, 'because', 1.01, ARRAY['n1'], '["n1"]'::jsonb, true, false, 'path')
         """,
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4()), **ids},
     )
@@ -239,9 +239,9 @@ def test_rationale_confidence_news_and_cycle_are_rejected(league_conn) -> None:
         "ck_rationales_news_or_system",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, :cycle_id, 'because', 0.50, '{}'::text[], '["n1"]'::jsonb, true, false)
+            (:id, :cycle_id, 'because', 0.50, '{}'::text[], '["n1"]'::jsonb, true, false, 'path')
         """,
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4()), **ids},
     )
@@ -250,9 +250,9 @@ def test_rationale_confidence_news_and_cycle_are_rejected(league_conn) -> None:
         "ck_rationales_cycle_or_system",
         """
         INSERT INTO league.rationales
-            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+            (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
         VALUES
-            (:id, NULL, 'because', 0.50, ARRAY['n1'], '["n1"]'::jsonb, true, false)
+            (:id, NULL, 'because', 0.50, ARRAY['n1'], '["n1"]'::jsonb, true, false, 'path')
         """,
         {"id": str(uuid.uuid4()), **ids},
     )
@@ -304,9 +304,9 @@ def test_allowed_edges_and_column_defaults(league_conn) -> None:
         text(
             """
             INSERT INTO league.rationales
-                (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system)
+                (id, cycle_id, summary, confidence, news_ids, graph_path, validated, system, grounding_kind)
             VALUES
-                (:id, :cycle_id, 'because', 1, ARRAY['n1'], '["n1"]'::jsonb, true, false)
+                (:id, :cycle_id, 'because', 1, ARRAY['n1'], '["n1"]'::jsonb, true, false, 'path')
             """
         ),
         {"id": str(uuid.uuid4()), "cycle_id": str(uuid.uuid4())},
@@ -324,7 +324,9 @@ def test_allowed_edges_and_column_defaults(league_conn) -> None:
     row = league_conn.execute(
         text(
             """
-            SELECT finished_at, tokens_in, tokens_out, cost_usd
+            SELECT finished_at, tokens_in, tokens_out, cost_usd, cost_status, latency_ms,
+                   proposals_made, proposals_rejected, proposals_dropped,
+                   rejection_reasons, drop_reasons
             FROM league.agent_cycles WHERE id = :id
             """
         ),
@@ -333,7 +335,24 @@ def test_allowed_edges_and_column_defaults(league_conn) -> None:
     assert row.finished_at is None
     assert row.tokens_in == 0
     assert row.tokens_out == 0
-    assert row.cost_usd == 0
+    assert row.cost_usd is None
+    assert row.cost_status == "unknown"
+    assert row.latency_ms is None
+    assert row.proposals_made == 0
+    assert row.proposals_rejected == 0
+    assert row.proposals_dropped == 0
+    assert row.rejection_reasons == []
+    assert row.drop_reasons == []
+    agent = league_conn.execute(
+        text("SELECT llm_model, grounding_enabled FROM league.agents WHERE id = :agent"),
+        ids,
+    ).one()
+    assert agent.llm_model == "unconfigured"
+    assert agent.grounding_enabled is True
+    grounding = league_conn.execute(
+        text("SELECT grounding FROM league.rationales WHERE system = false"),
+    ).scalar_one()
+    assert grounding is True
     interests = league_conn.execute(
         text("SELECT interests FROM league.agents WHERE id = :agent"),
         ids,

@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, pool, text
 
 from app.league.local_url import assert_league_database, assert_localhost_database_url
 from app.league.models import LeagueBase
+from app.league.schema_lock import lock_for_migration, unlock_for_migration
 
 config = context.config
 if config.config_file_name is not None and config.attributes.get("configure_logger", True):
@@ -74,25 +75,30 @@ def run_migrations_online() -> None:
     try:
         with engine.connect() as connection:
             assert_league_database(connection)
-            connection.execute(text("CREATE SCHEMA IF NOT EXISTS league"))
-            connection.commit()
-            # Keep public out of the search path so the players FK reflects as public.users.
-            # Commit it first. Otherwise this statement leaves a transaction open and
-            # Alembic's migration transaction is rolled back with the connection.
-            connection.execute(text("SET search_path TO league"))
-            connection.commit()
-            context.configure(
-                connection=connection,
-                target_metadata=target_metadata,
-                version_table="alembic_version",
-                version_table_schema="league",
-                include_schemas=True,
-                include_name=include_name,
-                include_object=include_object,
-                compare_type=True,
-            )
-            with context.begin_transaction():
-                context.run_migrations()
+            acquired = lock_for_migration(connection)
+            try:
+                connection.execute(text("CREATE SCHEMA IF NOT EXISTS league"))
+                connection.commit()
+                # Keep public out of the search path so the players FK reflects as public.users.
+                # Commit it first. Otherwise this statement leaves a transaction open and
+                # Alembic's migration transaction is rolled back with the connection.
+                connection.execute(text("SET search_path TO league"))
+                connection.commit()
+                context.configure(
+                    connection=connection,
+                    target_metadata=target_metadata,
+                    version_table="alembic_version",
+                    version_table_schema="league",
+                    include_schemas=True,
+                    include_name=include_name,
+                    include_object=include_object,
+                    compare_type=True,
+                )
+                with context.begin_transaction():
+                    context.run_migrations()
+            finally:
+                if acquired:
+                    unlock_for_migration(connection)
     finally:
         engine.dispose()
 

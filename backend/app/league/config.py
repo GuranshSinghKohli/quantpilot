@@ -68,6 +68,8 @@ class LeagueSettings(BaseSettings):
     LLM_STRONG_MODEL: str = ""
     LLM_API_KEY: str = ""
     AGENT_DAILY_TOKEN_BUDGET: int = 60_000
+    # T+1 replay (eval) only. Live cycles keep AGENT_DAILY_TOKEN_BUDGET.
+    LEAGUE_EVAL_DAILY_TOKEN_BUDGET: int = Field(default=300_000, ge=1)
 
     STARTING_CASH: Decimal = Field(default_factory=lambda: Decimal("1000"))
     SEASON_WEEKS: int = 4
@@ -77,6 +79,22 @@ class LeagueSettings(BaseSettings):
     EVENT_IMPACT_THRESHOLD: Decimal = Field(default_factory=lambda: Decimal("0.7"))
     MAX_EVENT_CYCLES_PER_DAY: int = 3
     MIN_ORDER_USD: Decimal = Field(default_factory=lambda: Decimal("5"))
+    LEAGUE_CYCLES_ENABLED: bool = True
+    LEAGUE_ROSTER: str = ""
+    LEAGUE_RUN_MAX_USD: Decimal = Field(default_factory=lambda: Decimal("0.50"))
+    LEAGUE_CYCLE_MAX_TOKENS: int = Field(default=1000, ge=1, le=8192)
+    # Replay: cycles of one slot run on this many threads. 1 keeps them sequential.
+    LEAGUE_REPLAY_WORKERS: int = Field(default=4, ge=1, le=32)
+    # model=limit pairs. An unlisted cloud model gets 1; every Ollama model shares one lane.
+    LEAGUE_MODEL_CONCURRENCY: str = (
+        "mistralai/mistral-small-24b-instruct-2501=1,openai/gpt-4o-mini=4"
+    )
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
+    LEAGUE_OLLAMA_TIMEOUT_SECONDS: float = 240
+    REPLAY_START_HOUR_ET: int = 0
+    REPLAY_START_MINUTE_ET: int = 30
+    SPLIT_LOOKBACK_DAYS: int = 7
+    SPLIT_LOOKAHEAD_DAYS: int = 30
 
 
 def risk_limits() -> Dict[str, Dict[str, RiskValue]]:

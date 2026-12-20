@@ -42,8 +42,8 @@ _CUES: dict[str, tuple[str, ...]] = {
     RelationshipType.USES.value: ("uses", "using"),
     RelationshipType.DEPENDS_ON.value: ("depend",),
     RelationshipType.COMPETES_WITH.value: ("compet",),
-    RelationshipType.CUSTOMER_OF.value: ("customer"),
-    RelationshipType.CUSTOMERS_OF.value: ("customer"),
+    RelationshipType.CUSTOMER_OF.value: ("customer",),
+    RelationshipType.CUSTOMERS_OF.value: ("customer",),
 }
 
 STRUCTURED_EXTRACTION = frozenset({"fixture", "structured"})

@@ -10,7 +10,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.league.models import Fill, Order, Portfolio
+from app.league.models import Agent, AgentCycle, Fill, Order, Portfolio
 from app.league.repo.errors import (
     FillBeforeOrder,
     FillNotPositive,
@@ -56,6 +56,7 @@ def create_order(
 ) -> Order:
     _require_writable_status(status)
     order = Order(
+        experiment_id=_experiment_id(session, portfolio_id, cycle_id),
         portfolio_id=portfolio_id,
         ticker=ticker,
         side=side,
@@ -71,6 +72,25 @@ def create_order(
     session.add(order)
     session.flush()
     return order
+
+
+def _experiment_id(
+    session: Session,
+    portfolio_id: uuid.UUID,
+    cycle_id: Optional[uuid.UUID],
+) -> str:
+    if cycle_id is not None:
+        cycle = session.get(AgentCycle, cycle_id)
+        if cycle is not None and cycle.experiment_id:
+            return cycle.experiment_id
+    portfolio = session.get(Portfolio, portfolio_id)
+    if portfolio is not None:
+        if portfolio.experiment_id:
+            return portfolio.experiment_id
+        agent = session.get(Agent, portfolio.agent_id)
+        if agent is not None and agent.experiment_id:
+            return agent.experiment_id
+    return "legacy"
 
 
 def set_order_status(
@@ -144,6 +164,7 @@ def record_fill(
             slippage_bps=fill.slippage_bps,
             bar_time=fill.bar_time,
             filled_at=fill.filled_at,
+            experiment_id=order.experiment_id,
         )
         session.add(fill_row)
         order.status = "filled"

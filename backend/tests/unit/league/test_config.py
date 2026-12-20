@@ -30,6 +30,16 @@ _SECTION_15 = (
     "EVENT_IMPACT_THRESHOLD",
     "MAX_EVENT_CYCLES_PER_DAY",
     "MIN_ORDER_USD",
+    "LEAGUE_CYCLES_ENABLED",
+    "LEAGUE_ROSTER",
+    "LEAGUE_RUN_MAX_USD",
+    "LEAGUE_CYCLE_MAX_TOKENS",
+    "OLLAMA_BASE_URL",
+    "LEAGUE_OLLAMA_TIMEOUT_SECONDS",
+    "REPLAY_START_HOUR_ET",
+    "REPLAY_START_MINUTE_ET",
+    "SPLIT_LOOKBACK_DAYS",
+    "SPLIT_LOOKAHEAD_DAYS",
 )
 
 # Section 9 table, written out here so a silent edit of RISK_LIMITS fails this test.
@@ -93,6 +103,16 @@ def test_section_15_defaults(clean_env: None) -> None:
     assert settings.EVENT_IMPACT_THRESHOLD == Decimal("0.7")
     assert settings.MAX_EVENT_CYCLES_PER_DAY == 3
     assert settings.MIN_ORDER_USD == Decimal("5")
+    assert settings.LEAGUE_CYCLES_ENABLED is True
+    assert settings.LEAGUE_ROSTER == ""
+    assert settings.LEAGUE_RUN_MAX_USD == Decimal("0.50")
+    assert settings.LEAGUE_CYCLE_MAX_TOKENS == 1000
+    assert settings.OLLAMA_BASE_URL == "http://127.0.0.1:11434"
+    assert settings.LEAGUE_OLLAMA_TIMEOUT_SECONDS == 240
+    assert settings.REPLAY_START_HOUR_ET == 0
+    assert settings.REPLAY_START_MINUTE_ET == 30
+    assert settings.SPLIT_LOOKBACK_DAYS == 7
+    assert settings.SPLIT_LOOKAHEAD_DAYS == 30
 
 
 def test_environment_overrides_a_default(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:

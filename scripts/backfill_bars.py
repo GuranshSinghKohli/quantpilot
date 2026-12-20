@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -26,6 +26,7 @@ if str(_BACKEND) not in sys.path:
 from app.core.settings import get_settings  # noqa: E402
 from app.db.session import SessionLocal  # noqa: E402
 from app.league.local_url import assert_localhost_database_url  # noqa: E402
+from app.league.market.daily_closes import eod_available  # noqa: E402
 from app.league.market.massive_data import (  # noqa: E402
     MarketKeyMissing,
     MassiveResponseError,
@@ -107,13 +108,20 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    calendar = XNYSCalendar()
+    now = datetime.now(timezone.utc)
+    cursor = start
+    while cursor <= end:
+        if calendar.session_bounds(cursor) is not None and not eod_available(now, cursor):
+            print(f"{cursor.isoformat()} waits until 00:30 ET the next day", file=sys.stderr)
+            return 2
+        cursor += timedelta(days=1)
     try:
         client = build_massive_client(settings)
     except MarketKeyMissing as exc:
         print(str(exc), file=sys.stderr)
         return 2
 
-    calendar = XNYSCalendar()
     base_url = settings.MARKET_BASE_URL
     host = urlsplit(base_url).hostname or ""
     print(f"provider host: {host}", flush=True)

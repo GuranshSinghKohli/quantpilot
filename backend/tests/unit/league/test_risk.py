@@ -13,6 +13,7 @@ from app.league.sim.risk import (
     Dropped,
     Exclusions,
     MissingPrice,
+    OpenOrder,
     PlayerOrder,
     PortfolioSnapshot,
     PositionSnapshot,
@@ -53,6 +54,7 @@ def _apply(
     exclusions: Exclusions | None = None,
     buys_today: int = 0,
     settings: LeagueSettings | None = None,
+    open_orders: tuple = (),
 ) -> tuple[tuple[RiskOrder, ...], tuple[Dropped, ...]]:
     return apply_risk(
         proposals,
@@ -64,6 +66,7 @@ def _apply(
         exclusions or Exclusions(),
         buys_today,
         settings or _settings(),
+        open_orders,
     )
 
 
@@ -1125,3 +1128,97 @@ def test_player_order_properties(
         assert result.qty == qty
         assert qty <= held_qty
         assert qty * price >= Decimal("5")
+
+
+def test_open_buy_reserves_cash_including_commission() -> None:
+    book = PortfolioSnapshot(Decimal("1000"))
+    prices = {"AAPL": Decimal("10")}
+    open_order = OpenOrder("MSFT", Decimal("900"), Decimal("1"), counts_today=False)
+    orders, dropped = _apply(
+        [_proposal("AAPL", "buy", "15")],
+        book,
+        prices,
+        settings=_settings(COMMISSION_USD=Decimal("1")),
+        open_orders=(open_order,),
+    )
+    assert orders == ()
+    assert dropped[0].reason in {"clipped: cash buffer", "below $5 minimum"}
+
+
+def test_open_buy_of_a_new_name_takes_a_position_slot() -> None:
+    held = tuple(
+        PositionSnapshot(ticker, Decimal("1"), Decimal("10"))
+        for ticker in ("MSFT", "NVDA", "AMZN", "GOOGL", "META", "AVGO", "AMD")
+    )
+    prices = {row.ticker: Decimal("10") for row in held}
+    prices["AAPL"] = Decimal("10")
+    prices["TSLA"] = Decimal("10")
+    book = PortfolioSnapshot(Decimal("10000"), held)
+    open_order = OpenOrder("AAPL", Decimal("10"), Decimal("0"), counts_today=False)
+    _orders, dropped = _apply(
+        [_proposal("TSLA", "buy", "1")],
+        book,
+        prices,
+        open_orders=(open_order,),
+    )
+    assert any(item.reason == "max positions" for item in dropped)
+
+
+def test_open_buy_counts_toward_the_daily_cap_and_the_position_value() -> None:
+    book = PortfolioSnapshot(Decimal("1000"))
+    prices = {"AAPL": Decimal("10")}
+    blocking = OpenOrder("AAPL", Decimal("200"), Decimal("0"), counts_today=True)
+    orders, dropped = _apply(
+        [_proposal("AAPL", "buy", "15")],
+        book,
+        prices,
+        buys_today=3,
+        open_orders=(blocking,),
+    )
+    assert orders == ()
+    assert dropped[0].reason == "max buys per day"
+    room = OpenOrder("AAPL", Decimal("200"), Decimal("0"), counts_today=False)
+    sized, _skipped = _apply([_proposal("AAPL", "buy", "15")], book, prices, open_orders=(room,))
+    assert sized[0].notional_usd == Decimal("50.0000")
+
+
+def test_unpriced_open_buy_drops_new_buys() -> None:
+    book = PortfolioSnapshot(Decimal("1000"))
+    orders, dropped = _apply(
+        [_proposal("AAPL", "buy", "10")],
+        book,
+        {"AAPL": Decimal("10")},
+        open_orders=(OpenOrder("MSFT", None, Decimal("0"), counts_today=False),),
+    )
+    assert orders == ()
+    assert dropped[0].reason == "open order unpriced"
+
+
+@settings(deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    notional=st.decimals(min_value=Decimal("5"), max_value=Decimal("200"), places=2),
+    commission=st.decimals(min_value=Decimal("0"), max_value=Decimal("2"), places=2),
+)
+def test_open_buy_cash_reservation_is_notional_plus_commission(notional: Decimal, commission: Decimal) -> None:
+    book = PortfolioSnapshot(Decimal("1000"))
+    prices = {"AAPL": Decimal("10")}
+    alone, _ = _apply(
+        [_proposal("AAPL", "buy", "15")],
+        book,
+        prices,
+        settings=_settings(COMMISSION_USD=commission),
+    )
+    reserved, _ = _apply(
+        [_proposal("AAPL", "buy", "15")],
+        book,
+        prices,
+        settings=_settings(COMMISSION_USD=commission),
+        open_orders=(OpenOrder("MSFT", notional, commission, counts_today=False),),
+    )
+    assert alone
+    if not reserved:
+        room = Decimal("900") - notional - commission - commission
+        assert room < Decimal("5")
+        return
+    assert reserved[0].notional_usd <= alone[0].notional_usd
+    assert reserved[0].notional_usd + notional + commission + commission <= Decimal("900")
