@@ -1,6 +1,6 @@
 """Week 3 lab metrics: attempt-1 rates, grounded-minus-ungrounded pairs, and a day-block bootstrap.
 
-Input rows come from ``league.lab_twin_days`` (migration 0011), one per twin
+Input rows come from ``league.lab_twin_days`` (migration 0012), one per twin
 per replay session date. Every rate is a ratio of summed counts, so a day
 with more proposals weighs more. A rate whose denominator is zero is ``None``.
 
@@ -16,7 +16,10 @@ an empty proposals list is one hold unit.
 - unsupported_claim_rate = unlinked / (linked + unlinked) attempt-1 shadow rows.
   Every attempt-1 proposal has a shadow row, holds included; an empty list and
   a malformed attempt 1 have none; unknown is left out
+- action_unsupported_claim_rate = the same on shadow rows of non-hold proposals
+  only (migration 0012)
 - state_hallucination = sell_not_held / units, holds included
+- action_state_hallucination = sell_not_held / non-hold units
 - format_error = malformed_json, bad_size, bad_action, bad_confidence / units
 - retry_recovery = retried cycles that attempt 2 made valid / retried cycles
 - hold_rate = holds / units
@@ -51,7 +54,9 @@ METRICS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "grounding_reject_rate": (("grounding1",), ("proposals1",)),
     "action_validity": (("action_passed1",), ("action_units1",)),
     "unsupported_claim_rate": (("unlinked1",), ("linked1", "unlinked1")),
+    "action_unsupported_claim_rate": (("action_unlinked1",), ("action_linked1", "action_unlinked1")),
     "state_hallucination": (("sell_not_held1",), ("proposals1",)),
+    "action_state_hallucination": (("sell_not_held1",), ("action_units1",)),
     "format_error": (("format1",), ("proposals1",)),
     "retry_recovery": (("recovered",), ("retried",)),
     "hold_rate": (("holds1",), ("proposals1",)),
@@ -64,7 +69,9 @@ HEADLINE = (
     "action_validity",
     "hold_rate",
     "unsupported_claim_rate",
+    "action_unsupported_claim_rate",
     "state_hallucination",
+    "action_state_hallucination",
     "format_error",
 )
 INFRA_ERRORS = (
@@ -128,6 +135,8 @@ class TwinDay:
     grounding1: int = 0
     action_units1: int = 0
     action_passed1: int = 0
+    action_linked1: int = 0
+    action_unlinked1: int = 0
 
 
 _COUNTS = tuple(
@@ -394,7 +403,10 @@ def _definitions() -> list[str]:
         "  grounding_reject_rate = grounding-only rejects / units (grounded only)",
         "  action_validity = non-hold units passing shared checks / non-hold units",
         "  unsupported_claim_rate = unlinked / (linked + unlinked) shadow rows (hold proposals in)",
+        "  action_unsupported_claim_rate = unlinked / (linked + unlinked) shadow rows of non-hold "
+        "proposals (holds out)",
         "  state_hallucination = sell_not_held / units (holds in)",
+        "  action_state_hallucination = sell_not_held / non-hold units (holds out)",
     ]
 
 

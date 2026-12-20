@@ -1,11 +1,11 @@
 """Print the Week 3 lab summary for one experiment. Read-only.
 
-Reads ``league.lab_twin_days`` (league revision 0011) and prints per-twin and
+Reads ``league.lab_twin_days`` (league revision 0012) and prints per-twin and
 per-model attempt-1 rates, grounded-minus-ungrounded differences with a
 day-block bootstrap CI, infra and no_news counts, cumulative cost, and the
 caveats. P&L lines are descriptive and path-dependent.
 
-The database must be localhost. If the view is missing or older than 0011 the
+The database must be localhost. If the view is missing or older than 0012 the
 script says so and exits 2; it does not migrate. If any twin has more than one
 prompt_version in the experiment, it prints the versions and exits 3.
 
@@ -53,16 +53,25 @@ def view_exists(session: Session) -> bool:
     return session.execute(text("SELECT to_regclass(:name)"), {"name": VIEW}).scalar() is not None
 
 
-def view_is_0011(session: Session) -> bool:
-    """0011 adds the shared-rules columns; an older view cannot give comparable validity."""
+REQUIRED_COLUMNS = (
+    "grounding1",  # 0011
+    "action_units1",  # 0011
+    "action_passed1",  # 0011
+    "action_linked1",  # 0012
+    "action_unlinked1",  # 0012
+)
+
+
+def view_is_current(session: Session) -> bool:
+    """0011 adds the shared-rules columns and 0012 the trade-only claim columns."""
     found = session.execute(
         text(
             "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'league' "
-            "AND table_name = 'lab_twin_days' "
-            "AND column_name IN ('grounding1', 'action_units1', 'action_passed1')"
-        )
+            "AND table_name = 'lab_twin_days' AND column_name = ANY(:names)"
+        ),
+        {"names": list(REQUIRED_COLUMNS)},
     ).scalar()
-    return found == 3
+    return found == len(REQUIRED_COLUMNS)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -91,10 +100,10 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            if not view_is_0011(session):
+            if not view_is_current(session):
                 print(
-                    f"{VIEW} predates league revision 0011 (shared-rules validity). "
-                    "Upgrade the league schema; this script does not migrate.",
+                    f"{VIEW} predates league revision 0012 (0011 shared-rules validity, "
+                    "0012 trade-only claims). Upgrade the league schema; this script does not migrate.",
                     file=sys.stderr,
                 )
                 return 2

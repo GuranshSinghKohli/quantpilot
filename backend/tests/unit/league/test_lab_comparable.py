@@ -193,9 +193,10 @@ def test_more_holds_move_hold_rate_and_validity_but_not_action_validity() -> Non
     assert rate([one], "hold_rate") != rate([two], "hold_rate")
 
 
-def test_grounding_reject_rate_is_never_paired_and_headline_lists_the_six() -> None:
+def test_grounding_reject_rate_is_never_paired_and_headline_lists_the_paired_metrics() -> None:
     assert HEADLINE == (
-        "validity", "action_validity", "hold_rate", "unsupported_claim_rate", "state_hallucination", "format_error"
+        "validity", "action_validity", "hold_rate", "unsupported_claim_rate", "action_unsupported_claim_rate",
+        "state_hallucination", "action_state_hallucination", "format_error",
     )
     assert not GROUNDED_ONLY_METRICS & set(HEADLINE)
     assert {"validity_arm_rules", "grounding_reject_rate", "action_validity"} <= set(METRICS)
@@ -353,6 +354,7 @@ def test_0011_downgrade_restores_the_0010_view_and_upgrade_returns() -> None:
     new = {"grounding1", "action_units1", "action_passed1"}
     with _restored_schema(engine, cfg):
         command.upgrade(cfg, "head")
+        command.downgrade(cfg, "0011")
         assert new <= columns()
         before = columns()
         command.downgrade(cfg, "0010")
