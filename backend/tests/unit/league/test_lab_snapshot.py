@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -42,6 +43,8 @@ from tests.unit.league.test_week3_eval import _cycle, _lab_agent, _load_script, 
 
 _ = league_session
 
+ROOT = Path(__file__).resolve().parents[4]
+COMMITTED = ROOT / "frontend" / "public" / "data" / "lab" / "eval-v3.json"
 STAMP = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
 
 
@@ -223,6 +226,25 @@ def test_guard_rejects_a_long_string_outside_caveats_and_allows_long_caveats() -
     exact = _snapshot(_rows(2))
     exact["meta"]["experiment_id"] = "w" * MAX_STRING
     assert_aggregates_only(exact)
+
+
+def test_committed_eval_v3_snapshot_is_aggregate_only_and_complete() -> None:
+    snap = json.loads(COMMITTED.read_text())
+    assert_aggregates_only(snap)
+    assert snap["schema"] == SCHEMA
+    meta = snap["meta"]
+    assert meta["experiment_id"] == "eval-v3"
+    assert meta["session_dates"]["count"] == 30
+    assert meta["league_revision"] == "0012"
+    assert meta["git_hash"]
+    assert len(meta["prompt_versions"]) == 2
+    assert [scope["scope"] for scope in snap["paired"]] == ["all", *meta["models"]]
+    for scope in snap["paired"]:
+        assert [item["metric"] for item in scope["metrics"]] == list(HEADLINE)
+    assert len(snap["per_twin"]) == 12
+    assert snap["pnl"]["descriptive"] is True and snap["pnl"]["ci"] is None
+    assert sum(o["ok"] + o["format_error"] for o in snap["outcomes"]) == meta["eligible"]
+    assert sum(o["infra"] for o in snap["outcomes"]) == meta["excluded"]["infra"]
 
 
 # --- database: outcomes agree with the view ---------------------------------------

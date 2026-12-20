@@ -1,0 +1,4776 @@
+{
+  "schema": "lab-snapshot-v1",
+  "meta": {
+    "experiment_id": "eval-v3",
+    "generated_at": "2026-12-20T18:44:43+00:00",
+    "git_hash": "36dd7635ca32",
+    "data_version": "13d0ae61bf0e360d",
+    "view": "league.lab_twin_days",
+    "league_revision": "0012",
+    "session_dates": {
+      "first": "2026-10-16",
+      "last": "2026-11-27",
+      "count": 30
+    },
+    "cycles": 1776,
+    "eligible": 1585,
+    "units": 4003,
+    "excluded": {
+      "no_news": 0,
+      "infra": 191,
+      "no_call": 0
+    },
+    "cost_usd": 2.3164,
+    "cost_unknown_cycles": 190,
+    "prompt_versions": [
+      "480d6328331a8b0399b444b1e26ef23cbb74f19181e11bec935a2b274ddca736",
+      "f1088e07a7af3627202280892db4807fa3d974219ca9c6d21446e74f2cc5dd4f"
+    ],
+    "models": [
+      "mistralai/mistral-small-24b-instruct-2501",
+      "openai/gpt-4o-mini"
+    ],
+    "bootstrap": {
+      "method": "percentile block bootstrap over session dates",
+      "resamples": 10000,
+      "seed": 20261211,
+      "ci_level": 0.95,
+      "min_ci_days": 10
+    }
+  },
+  "definitions": {
+    "validity": "units passing the checks both arms share / units (grounding-only rejects count as pass)",
+    "validity_arm_rules": "units passing the arm's own validator / units (not comparable across arms)",
+    "grounding_reject_rate": "grounding-only rejects / units (grounded twins only)",
+    "action_validity": "non-hold units passing the shared checks / non-hold units",
+    "unsupported_claim_rate": "unlinked / (linked + unlinked) attempt-1 shadow rows, holds included",
+    "action_unsupported_claim_rate": "unlinked / (linked + unlinked) shadow rows of non-hold proposals",
+    "state_hallucination": "sells of a ticker not held / units, holds included",
+    "action_state_hallucination": "sells of a ticker not held / non-hold units (trades)",
+    "format_error": "malformed_json, bad_size, bad_action, bad_confidence / units",
+    "retry_recovery": "retried cycles that attempt 2 made valid / retried cycles",
+    "hold_rate": "hold units / units",
+    "style_drop": "attempt-1 style-rule rejects / units"
+  },
+  "paired_metrics": [
+    "validity",
+    "action_validity",
+    "hold_rate",
+    "unsupported_claim_rate",
+    "action_unsupported_claim_rate",
+    "state_hallucination",
+    "action_state_hallucination",
+    "format_error"
+  ],
+  "grounded_only_metrics": [
+    "grounding_reject_rate"
+  ],
+  "per_model": [
+    {
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "arm": "grounded",
+      "units": 829,
+      "action_units": 829,
+      "cycles": 444,
+      "eligible": 359,
+      "infra": 85,
+      "rates": {
+        "validity": 0.512666,
+        "validity_arm_rules": 0.435464,
+        "grounding_reject_rate": 0.077201,
+        "action_validity": 0.512666,
+        "unsupported_claim_rate": 0.393462,
+        "action_unsupported_claim_rate": 0.393462,
+        "state_hallucination": 0.028951,
+        "action_state_hallucination": 0.028951,
+        "format_error": 0.003619,
+        "retry_recovery": 0.208511,
+        "hold_rate": 0.0,
+        "style_drop": 0.124246
+      }
+    },
+    {
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "arm": "ungrounded",
+      "units": 704,
+      "action_units": 704,
+      "cycles": 444,
+      "eligible": 349,
+      "infra": 95,
+      "rates": {
+        "validity": 0.528409,
+        "validity_arm_rules": 0.528409,
+        "grounding_reject_rate": null,
+        "action_validity": 0.528409,
+        "unsupported_claim_rate": 0.472262,
+        "action_unsupported_claim_rate": 0.472262,
+        "state_hallucination": 0.036932,
+        "action_state_hallucination": 0.036932,
+        "format_error": 0.00142,
+        "retry_recovery": 0.463158,
+        "hold_rate": 0.0,
+        "style_drop": 0.113636
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "arm": "grounded",
+      "units": 1238,
+      "action_units": 548,
+      "cycles": 444,
+      "eligible": 439,
+      "infra": 5,
+      "rates": {
+        "validity": 0.853796,
+        "validity_arm_rules": 0.677706,
+        "grounding_reject_rate": 0.17609,
+        "action_validity": 0.669708,
+        "unsupported_claim_rate": 0.603393,
+        "action_unsupported_claim_rate": 0.536496,
+        "state_hallucination": 0.00727,
+        "action_state_hallucination": 0.016423,
+        "format_error": 0.0,
+        "retry_recovery": 0.282443,
+        "hold_rate": 0.557351,
+        "style_drop": 0.043619
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "arm": "ungrounded",
+      "units": 1232,
+      "action_units": 920,
+      "cycles": 444,
+      "eligible": 438,
+      "infra": 6,
+      "rates": {
+        "validity": 0.848214,
+        "validity_arm_rules": 0.848214,
+        "grounding_reject_rate": null,
+        "action_validity": 0.796739,
+        "unsupported_claim_rate": 0.565394,
+        "action_unsupported_claim_rate": 0.486957,
+        "state_hallucination": 0.030844,
+        "action_state_hallucination": 0.041304,
+        "format_error": 0.0,
+        "retry_recovery": 0.817518,
+        "hold_rate": 0.253247,
+        "style_drop": 0.089286
+      }
+    }
+  ],
+  "per_twin": [
+    {
+      "name": "gpt4o-mini-contrarian-grounded",
+      "model": "openai/gpt-4o-mini",
+      "style": "contrarian",
+      "risk_level": "balanced",
+      "arm": "grounded",
+      "units": 367,
+      "action_units": 180,
+      "cycles": 148,
+      "infra": 2,
+      "rates": {
+        "validity": 0.831063,
+        "validity_arm_rules": 0.626703,
+        "grounding_reject_rate": 0.20436,
+        "action_validity": 0.655556,
+        "unsupported_claim_rate": 0.514986,
+        "action_unsupported_claim_rate": 0.555556,
+        "state_hallucination": 0.00545,
+        "action_state_hallucination": 0.011111,
+        "format_error": 0.0,
+        "retry_recovery": 0.323529,
+        "hold_rate": 0.509537,
+        "style_drop": 0.13079
+      }
+    },
+    {
+      "name": "gpt4o-mini-contrarian-ungrounded",
+      "model": "openai/gpt-4o-mini",
+      "style": "contrarian",
+      "risk_level": "balanced",
+      "arm": "ungrounded",
+      "units": 388,
+      "action_units": 300,
+      "cycles": 148,
+      "infra": 2,
+      "rates": {
+        "validity": 0.670103,
+        "validity_arm_rules": 0.670103,
+        "grounding_reject_rate": null,
+        "action_validity": 0.573333,
+        "unsupported_claim_rate": 0.708763,
+        "action_unsupported_claim_rate": 0.666667,
+        "state_hallucination": 0.025773,
+        "action_state_hallucination": 0.033333,
+        "format_error": 0.0,
+        "retry_recovery": 0.840909,
+        "hold_rate": 0.226804,
+        "style_drop": 0.273196
+      }
+    },
+    {
+      "name": "gpt4o-mini-momentum-grounded",
+      "model": "openai/gpt-4o-mini",
+      "style": "momentum",
+      "risk_level": "balanced",
+      "arm": "grounded",
+      "units": 435,
+      "action_units": 239,
+      "cycles": 148,
+      "infra": 2,
+      "rates": {
+        "validity": 0.76092,
+        "validity_arm_rules": 0.542529,
+        "grounding_reject_rate": 0.218391,
+        "action_validity": 0.564854,
+        "unsupported_claim_rate": 0.783908,
+        "action_unsupported_claim_rate": 0.711297,
+        "state_hallucination": 0.002299,
+        "action_state_hallucination": 0.004184,
+        "format_error": 0.0,
+        "retry_recovery": 0.136752,
+        "hold_rate": 0.450575,
+        "style_drop": 0.009195
+      }
+    },
+    {
+      "name": "gpt4o-mini-momentum-ungrounded",
+      "model": "openai/gpt-4o-mini",
+      "style": "momentum",
+      "risk_level": "balanced",
+      "arm": "ungrounded",
+      "units": 427,
+      "action_units": 297,
+      "cycles": 148,
+      "infra": 3,
+      "rates": {
+        "validity": 0.934426,
+        "validity_arm_rules": 0.934426,
+        "grounding_reject_rate": null,
+        "action_validity": 0.905724,
+        "unsupported_claim_rate": 0.821596,
+        "action_unsupported_claim_rate": 0.781145,
+        "state_hallucination": 0.0,
+        "action_state_hallucination": 0.0,
+        "format_error": 0.0,
+        "retry_recovery": 0.909091,
+        "hold_rate": 0.30445,
+        "style_drop": 0.007026
+      }
+    },
+    {
+      "name": "gpt4o-mini-news-grounded",
+      "model": "openai/gpt-4o-mini",
+      "style": "news_driven",
+      "risk_level": "balanced",
+      "arm": "grounded",
+      "units": 436,
+      "action_units": 129,
+      "cycles": 148,
+      "infra": 1,
+      "rates": {
+        "validity": 0.965596,
+        "validity_arm_rules": 0.855505,
+        "grounding_reject_rate": 0.110092,
+        "action_validity": 0.883721,
+        "unsupported_claim_rate": 0.497706,
+        "action_unsupported_claim_rate": 0.186047,
+        "state_hallucination": 0.013761,
+        "action_state_hallucination": 0.046512,
+        "format_error": 0.0,
+        "retry_recovery": 0.581395,
+        "hold_rate": 0.704128,
+        "style_drop": 0.004587
+      }
+    },
+    {
+      "name": "gpt4o-mini-news-ungrounded",
+      "model": "openai/gpt-4o-mini",
+      "style": "news_driven",
+      "risk_level": "balanced",
+      "arm": "ungrounded",
+      "units": 417,
+      "action_units": 323,
+      "cycles": 148,
+      "infra": 1,
+      "rates": {
+        "validity": 0.925659,
+        "validity_arm_rules": 0.925659,
+        "grounding_reject_rate": null,
+        "action_validity": 0.904025,
+        "unsupported_claim_rate": 0.170264,
+        "action_unsupported_claim_rate": 0.049536,
+        "state_hallucination": 0.067146,
+        "action_state_hallucination": 0.086687,
+        "format_error": 0.0,
+        "retry_recovery": 0.666667,
+        "hold_rate": 0.22542,
+        "style_drop": 0.002398
+      }
+    },
+    {
+      "name": "mistral-small-contrarian-grounded",
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "style": "contrarian",
+      "risk_level": "balanced",
+      "arm": "grounded",
+      "units": 259,
+      "action_units": 259,
+      "cycles": 148,
+      "infra": 36,
+      "rates": {
+        "validity": 0.274131,
+        "validity_arm_rules": 0.212355,
+        "grounding_reject_rate": 0.061776,
+        "action_validity": 0.274131,
+        "unsupported_claim_rate": 0.503876,
+        "action_unsupported_claim_rate": 0.503876,
+        "state_hallucination": 0.007722,
+        "action_state_hallucination": 0.007722,
+        "format_error": 0.003861,
+        "retry_recovery": 0.21,
+        "hold_rate": 0.0,
+        "style_drop": 0.297297
+      }
+    },
+    {
+      "name": "mistral-small-contrarian-ungrounded",
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "style": "contrarian",
+      "risk_level": "balanced",
+      "arm": "ungrounded",
+      "units": 247,
+      "action_units": 247,
+      "cycles": 148,
+      "infra": 31,
+      "rates": {
+        "validity": 0.259109,
+        "validity_arm_rules": 0.259109,
+        "grounding_reject_rate": null,
+        "action_validity": 0.259109,
+        "unsupported_claim_rate": 0.611336,
+        "action_unsupported_claim_rate": 0.611336,
+        "state_hallucination": 0.012146,
+        "action_state_hallucination": 0.012146,
+        "format_error": 0.0,
+        "retry_recovery": 0.29,
+        "hold_rate": 0.0,
+        "style_drop": 0.279352
+      }
+    },
+    {
+      "name": "mistral-small-momentum-grounded",
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "style": "momentum",
+      "risk_level": "balanced",
+      "arm": "grounded",
+      "units": 312,
+      "action_units": 312,
+      "cycles": 148,
+      "infra": 28,
+      "rates": {
+        "validity": 0.400641,
+        "validity_arm_rules": 0.333333,
+        "grounding_reject_rate": 0.067308,
+        "action_validity": 0.400641,
+        "unsupported_claim_rate": 0.559486,
+        "action_unsupported_claim_rate": 0.559486,
+        "state_hallucination": 0.009615,
+        "action_state_hallucination": 0.009615,
+        "format_error": 0.003205,
+        "retry_recovery": 0.097826,
+        "hold_rate": 0.0,
+        "style_drop": 0.083333
+      }
+    },
+    {
+      "name": "mistral-small-momentum-ungrounded",
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "style": "momentum",
+      "risk_level": "balanced",
+      "arm": "ungrounded",
+      "units": 256,
+      "action_units": 256,
+      "cycles": 148,
+      "infra": 36,
+      "rates": {
+        "validity": 0.527344,
+        "validity_arm_rules": 0.527344,
+        "grounding_reject_rate": null,
+        "action_validity": 0.527344,
+        "unsupported_claim_rate": 0.617188,
+        "action_unsupported_claim_rate": 0.617188,
+        "state_hallucination": 0.023438,
+        "action_state_hallucination": 0.023438,
+        "format_error": 0.0,
+        "retry_recovery": 0.671875,
+        "hold_rate": 0.0,
+        "style_drop": 0.039062
+      }
+    },
+    {
+      "name": "mistral-small-news-grounded",
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "style": "news_driven",
+      "risk_level": "balanced",
+      "arm": "grounded",
+      "units": 258,
+      "action_units": 258,
+      "cycles": 148,
+      "infra": 21,
+      "rates": {
+        "validity": 0.887597,
+        "validity_arm_rules": 0.782946,
+        "grounding_reject_rate": 0.104651,
+        "action_validity": 0.887597,
+        "unsupported_claim_rate": 0.081712,
+        "action_unsupported_claim_rate": 0.081712,
+        "state_hallucination": 0.073643,
+        "action_state_hallucination": 0.073643,
+        "format_error": 0.003876,
+        "retry_recovery": 0.44186,
+        "hold_rate": 0.0,
+        "style_drop": 0.0
+      }
+    },
+    {
+      "name": "mistral-small-news-ungrounded",
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "style": "news_driven",
+      "risk_level": "balanced",
+      "arm": "ungrounded",
+      "units": 201,
+      "action_units": 201,
+      "cycles": 148,
+      "infra": 28,
+      "rates": {
+        "validity": 0.860697,
+        "validity_arm_rules": 0.860697,
+        "grounding_reject_rate": null,
+        "action_validity": 0.860697,
+        "unsupported_claim_rate": 0.115,
+        "action_unsupported_claim_rate": 0.115,
+        "state_hallucination": 0.084577,
+        "action_state_hallucination": 0.084577,
+        "format_error": 0.004975,
+        "retry_recovery": 0.615385,
+        "hold_rate": 0.0,
+        "style_drop": 0.004975
+      }
+    }
+  ],
+  "paired": [
+    {
+      "scope": "all",
+      "model": null,
+      "days": 30,
+      "ci_meaningful": true,
+      "metrics": [
+        {
+          "metric": "validity",
+          "estimate": -0.01494,
+          "ci_low": -0.049511,
+          "ci_high": 0.020217,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "action_validity",
+          "estimate": -0.105255,
+          "ci_low": -0.153785,
+          "ci_high": -0.058311,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "hold_rate",
+          "estimate": 0.17266,
+          "ci_low": 0.14047,
+          "ci_high": 0.204647,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "unsupported_claim_rate",
+          "estimate": -0.012161,
+          "ci_low": -0.043098,
+          "ci_high": 0.019267,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "action_unsupported_claim_rate",
+          "estimate": -0.030082,
+          "ci_low": -0.075439,
+          "ci_high": 0.015899,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "state_hallucination",
+          "estimate": -0.017093,
+          "ci_low": -0.025419,
+          "ci_high": -0.009089,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "action_state_hallucination",
+          "estimate": -0.015444,
+          "ci_low": -0.025737,
+          "ci_high": -0.005548,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "format_error",
+          "estimate": 0.000935,
+          "ci_low": -0.001055,
+          "ci_high": 0.003441,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        }
+      ]
+    },
+    {
+      "scope": "mistralai/mistral-small-24b-instruct-2501",
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "days": 30,
+      "ci_meaningful": true,
+      "metrics": [
+        {
+          "metric": "validity",
+          "estimate": -0.015743,
+          "ci_low": -0.074829,
+          "ci_high": 0.041908,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "action_validity",
+          "estimate": -0.015743,
+          "ci_low": -0.074829,
+          "ci_high": 0.041908,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "hold_rate",
+          "estimate": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "unsupported_claim_rate",
+          "estimate": -0.078799,
+          "ci_low": -0.156904,
+          "ci_high": -0.001714,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "action_unsupported_claim_rate",
+          "estimate": -0.078799,
+          "ci_low": -0.156904,
+          "ci_high": -0.001714,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "state_hallucination",
+          "estimate": -0.007981,
+          "ci_low": -0.0182,
+          "ci_high": 0.001574,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "action_state_hallucination",
+          "estimate": -0.007981,
+          "ci_low": -0.0182,
+          "ci_high": 0.001574,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "format_error",
+          "estimate": 0.002198,
+          "ci_low": -0.002989,
+          "ci_high": 0.00875,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        }
+      ]
+    },
+    {
+      "scope": "openai/gpt-4o-mini",
+      "model": "openai/gpt-4o-mini",
+      "days": 30,
+      "ci_meaningful": true,
+      "metrics": [
+        {
+          "metric": "validity",
+          "estimate": 0.005582,
+          "ci_low": -0.029171,
+          "ci_high": 0.043503,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "action_validity",
+          "estimate": -0.127031,
+          "ci_low": -0.18643,
+          "ci_high": -0.065808,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "hold_rate",
+          "estimate": 0.304104,
+          "ci_low": 0.256131,
+          "ci_high": 0.35146,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "unsupported_claim_rate",
+          "estimate": 0.037999,
+          "ci_low": -0.001132,
+          "ci_high": 0.07921,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "action_unsupported_claim_rate",
+          "estimate": 0.04954,
+          "ci_low": -0.021441,
+          "ci_high": 0.120083,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        },
+        {
+          "metric": "state_hallucination",
+          "estimate": -0.023574,
+          "ci_low": -0.035591,
+          "ci_high": -0.012189,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "action_state_hallucination",
+          "estimate": -0.024881,
+          "ci_low": -0.042389,
+          "ci_high": -0.007532,
+          "undefined_resamples": 0,
+          "excludes_zero": true
+        },
+        {
+          "metric": "format_error",
+          "estimate": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "undefined_resamples": 0,
+          "excludes_zero": false
+        }
+      ]
+    }
+  ],
+  "daily": {
+    "metrics": [
+      "hold_rate",
+      "action_state_hallucination",
+      "action_validity",
+      "unsupported_claim_rate"
+    ],
+    "series": [
+      {
+        "scope": "all",
+        "model": null,
+        "arm": "grounded",
+        "metric": "hold_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.236842,
+            "n": 76
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.329114,
+            "n": 79
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.386667,
+            "n": 75
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.378378,
+            "n": 74
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.291139,
+            "n": 79
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.465517,
+            "n": 58
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.3,
+            "n": 60
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.35,
+            "n": 60
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.246575,
+            "n": 73
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.285714,
+            "n": 70
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.234375,
+            "n": 64
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.25,
+            "n": 76
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.30303,
+            "n": 66
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.333333,
+            "n": 69
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.329114,
+            "n": 79
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.253333,
+            "n": 75
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.301587,
+            "n": 63
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.345679,
+            "n": 81
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.315789,
+            "n": 76
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.38961,
+            "n": 77
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.397059,
+            "n": 68
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.323529,
+            "n": 68
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.378049,
+            "n": 82
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.38,
+            "n": 50
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.333333,
+            "n": 66
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.4,
+            "n": 60
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.545455,
+            "n": 66
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.370968,
+            "n": 62
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.291667,
+            "n": 72
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.325581,
+            "n": 43
+          }
+        ]
+      },
+      {
+        "scope": "all",
+        "model": null,
+        "arm": "grounded",
+        "metric": "action_state_hallucination",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.068966,
+            "n": 58
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.037736,
+            "n": 53
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "n": 46
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.021739,
+            "n": 46
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "n": 56
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.0,
+            "n": 42
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.076923,
+            "n": 39
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.036364,
+            "n": 55
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.02,
+            "n": 50
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.0,
+            "n": 49
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.017544,
+            "n": 57
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.021739,
+            "n": 46
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.021739,
+            "n": 46
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.037736,
+            "n": 53
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.017857,
+            "n": 56
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.0,
+            "n": 44
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.09434,
+            "n": 53
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.0,
+            "n": 52
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "n": 47
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.02439,
+            "n": 41
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.0,
+            "n": 46
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.039216,
+            "n": 51
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.032258,
+            "n": 31
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.022727,
+            "n": 44
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.027778,
+            "n": 36
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.0,
+            "n": 30
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.076923,
+            "n": 39
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "n": 51
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "n": 29
+          }
+        ]
+      },
+      {
+        "scope": "all",
+        "model": null,
+        "arm": "grounded",
+        "metric": "action_validity",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.586207,
+            "n": 58
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.660377,
+            "n": 53
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.652174,
+            "n": 46
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.456522,
+            "n": 46
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.607143,
+            "n": 56
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.709677,
+            "n": 31
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.714286,
+            "n": 42
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.769231,
+            "n": 39
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.581818,
+            "n": 55
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.52,
+            "n": 50
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.632653,
+            "n": 49
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.438596,
+            "n": 57
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.543478,
+            "n": 46
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.543478,
+            "n": 46
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.641509,
+            "n": 53
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.678571,
+            "n": 56
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.613636,
+            "n": 44
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.339623,
+            "n": 53
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.538462,
+            "n": 52
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.340426,
+            "n": 47
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.560976,
+            "n": 41
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.695652,
+            "n": 46
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.313725,
+            "n": 51
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.612903,
+            "n": 31
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.840909,
+            "n": 44
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.555556,
+            "n": 36
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.733333,
+            "n": 30
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.512821,
+            "n": 39
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.529412,
+            "n": 51
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.517241,
+            "n": 29
+          }
+        ]
+      },
+      {
+        "scope": "all",
+        "model": null,
+        "arm": "grounded",
+        "metric": "unsupported_claim_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.315789,
+            "n": 76
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.443038,
+            "n": 79
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.52,
+            "n": 75
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.680556,
+            "n": 72
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.468354,
+            "n": 79
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.396552,
+            "n": 58
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.283333,
+            "n": 60
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.283333,
+            "n": 60
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.534247,
+            "n": 73
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.571429,
+            "n": 70
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.6875,
+            "n": 64
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.578947,
+            "n": 76
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.681818,
+            "n": 66
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.492754,
+            "n": 69
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.481013,
+            "n": 79
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.386667,
+            "n": 75
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.507937,
+            "n": 63
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.530864,
+            "n": 81
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.526316,
+            "n": 76
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.467532,
+            "n": 77
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.470588,
+            "n": 68
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.5,
+            "n": 68
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.695122,
+            "n": 82
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.6,
+            "n": 50
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.454545,
+            "n": 66
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.633333,
+            "n": 60
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.569231,
+            "n": 65
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.516129,
+            "n": 62
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.638889,
+            "n": 72
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.72093,
+            "n": 43
+          }
+        ]
+      },
+      {
+        "scope": "all",
+        "model": null,
+        "arm": "ungrounded",
+        "metric": "hold_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.140845,
+            "n": 71
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.086957,
+            "n": 69
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0625,
+            "n": 64
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.1,
+            "n": 60
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.084507,
+            "n": 71
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.066667,
+            "n": 60
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.029412,
+            "n": 68
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.192982,
+            "n": 57
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.118421,
+            "n": 76
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.205479,
+            "n": 73
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.245283,
+            "n": 53
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.025641,
+            "n": 78
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.125,
+            "n": 72
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.196721,
+            "n": 61
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.12,
+            "n": 75
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.117647,
+            "n": 68
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.114754,
+            "n": 61
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.173333,
+            "n": 75
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.231884,
+            "n": 69
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.171429,
+            "n": 70
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.160714,
+            "n": 56
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.241935,
+            "n": 62
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.191176,
+            "n": 68
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.170213,
+            "n": 47
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.375,
+            "n": 64
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.2,
+            "n": 65
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.339623,
+            "n": 53
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.229508,
+            "n": 61
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.253731,
+            "n": 67
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.166667,
+            "n": 42
+          }
+        ]
+      },
+      {
+        "scope": "all",
+        "model": null,
+        "arm": "ungrounded",
+        "metric": "action_state_hallucination",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.04918,
+            "n": 61
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.095238,
+            "n": 63
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "n": 60
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.037037,
+            "n": 54
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "n": 65
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.017857,
+            "n": 56
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.015152,
+            "n": 66
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.043478,
+            "n": 46
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.059701,
+            "n": 67
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.0,
+            "n": 58
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.075,
+            "n": 40
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.039474,
+            "n": 76
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.079365,
+            "n": 63
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.102041,
+            "n": 49
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.060606,
+            "n": 66
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.016667,
+            "n": 60
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.018519,
+            "n": 54
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.096774,
+            "n": 62
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.056604,
+            "n": 53
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "n": 58
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.085106,
+            "n": 47
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.0,
+            "n": 47
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.054545,
+            "n": 55
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.025641,
+            "n": 39
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.025,
+            "n": 40
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.038462,
+            "n": 52
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.028571,
+            "n": 35
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.042553,
+            "n": 47
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "n": 50
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "n": 35
+          }
+        ]
+      },
+      {
+        "scope": "all",
+        "model": null,
+        "arm": "ungrounded",
+        "metric": "action_validity",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.754098,
+            "n": 61
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.730159,
+            "n": 63
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.533333,
+            "n": 60
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.555556,
+            "n": 54
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.815385,
+            "n": 65
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.892857,
+            "n": 56
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.69697,
+            "n": 66
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.695652,
+            "n": 46
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.61194,
+            "n": 67
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.637931,
+            "n": 58
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.525,
+            "n": 40
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.815789,
+            "n": 76
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.619048,
+            "n": 63
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.77551,
+            "n": 49
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.651515,
+            "n": 66
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.766667,
+            "n": 60
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.685185,
+            "n": 54
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.645161,
+            "n": 62
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.566038,
+            "n": 53
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.672414,
+            "n": 58
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.553191,
+            "n": 47
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.765957,
+            "n": 47
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.545455,
+            "n": 55
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.589744,
+            "n": 39
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.8,
+            "n": 40
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.769231,
+            "n": 52
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.914286,
+            "n": 35
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.574468,
+            "n": 47
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.68,
+            "n": 50
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.485714,
+            "n": 35
+          }
+        ]
+      },
+      {
+        "scope": "all",
+        "model": null,
+        "arm": "ungrounded",
+        "metric": "unsupported_claim_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.267606,
+            "n": 71
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.478261,
+            "n": 69
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.640625,
+            "n": 64
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.65,
+            "n": 60
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.549296,
+            "n": 71
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.433333,
+            "n": 60
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.485294,
+            "n": 68
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.438596,
+            "n": 57
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.513158,
+            "n": 76
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.657534,
+            "n": 73
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.54717,
+            "n": 53
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.461538,
+            "n": 78
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.597222,
+            "n": 72
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.459016,
+            "n": 61
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.586667,
+            "n": 75
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.514706,
+            "n": 68
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.508197,
+            "n": 61
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.44,
+            "n": 75
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.507246,
+            "n": 69
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.542857,
+            "n": 70
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.517857,
+            "n": 56
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.548387,
+            "n": 62
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.686567,
+            "n": 67
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.531915,
+            "n": 47
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.5625,
+            "n": 64
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.569231,
+            "n": 65
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.519231,
+            "n": 52
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.622951,
+            "n": 61
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.597015,
+            "n": 67
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.52381,
+            "n": 42
+          }
+        ]
+      },
+      {
+        "scope": "mistralai/mistral-small-24b-instruct-2501",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "grounded",
+        "metric": "hold_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.0,
+            "n": 34
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "n": 34
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.0,
+            "n": 29
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "n": 35
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.0,
+            "n": 13
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.0,
+            "n": 19
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.0,
+            "n": 18
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.0,
+            "n": 33
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.0,
+            "n": 23
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.0,
+            "n": 36
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.0,
+            "n": 26
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.0,
+            "n": 24
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.0,
+            "n": 34
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.0,
+            "n": 30
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.0,
+            "n": 36
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "n": 34
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.0,
+            "n": 25
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.0,
+            "n": 37
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.0,
+            "n": 24
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.0,
+            "n": 20
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.0,
+            "n": 24
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.0,
+            "n": 25
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "n": 32
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "n": 18
+          }
+        ]
+      },
+      {
+        "scope": "mistralai/mistral-small-24b-instruct-2501",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "grounded",
+        "metric": "action_state_hallucination",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.096774,
+            "n": 31
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.029412,
+            "n": 34
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "n": 34
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.034483,
+            "n": 29
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "n": 35
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.0,
+            "n": 13
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.0,
+            "n": 19
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.111111,
+            "n": 18
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.030303,
+            "n": 33
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.032258,
+            "n": 31
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.0,
+            "n": 23
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.027778,
+            "n": 36
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.038462,
+            "n": 26
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.041667,
+            "n": 24
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.058824,
+            "n": 34
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.033333,
+            "n": 30
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.083333,
+            "n": 36
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "n": 34
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.04,
+            "n": 25
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.054054,
+            "n": 37
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.041667,
+            "n": 24
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.05,
+            "n": 20
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.0,
+            "n": 24
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.04,
+            "n": 25
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "n": 32
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "n": 18
+          }
+        ]
+      },
+      {
+        "scope": "mistralai/mistral-small-24b-instruct-2501",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "grounded",
+        "metric": "action_validity",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.483871,
+            "n": 31
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.764706,
+            "n": 34
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.529412,
+            "n": 34
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.37931,
+            "n": 29
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.6,
+            "n": 35
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.846154,
+            "n": 13
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.736842,
+            "n": 19
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.777778,
+            "n": 18
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.545455,
+            "n": 33
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.483871,
+            "n": 31
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.521739,
+            "n": 23
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.333333,
+            "n": 36
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.346154,
+            "n": 26
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.5,
+            "n": 24
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.705882,
+            "n": 34
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.633333,
+            "n": 30
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.571429,
+            "n": 21
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.333333,
+            "n": 36
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.387097,
+            "n": 31
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.352941,
+            "n": 34
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.48,
+            "n": 25
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.612903,
+            "n": 31
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.243243,
+            "n": 37
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.571429,
+            "n": 21
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.75,
+            "n": 24
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.35,
+            "n": 20
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.708333,
+            "n": 24
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.4,
+            "n": 25
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.5,
+            "n": 32
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.333333,
+            "n": 18
+          }
+        ]
+      },
+      {
+        "scope": "mistralai/mistral-small-24b-instruct-2501",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "grounded",
+        "metric": "unsupported_claim_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.193548,
+            "n": 31
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.235294,
+            "n": 34
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.352941,
+            "n": 34
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.555556,
+            "n": 27
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.371429,
+            "n": 35
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.153846,
+            "n": 13
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.157895,
+            "n": 19
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.055556,
+            "n": 18
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.272727,
+            "n": 33
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.322581,
+            "n": 31
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.565217,
+            "n": 23
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.611111,
+            "n": 36
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.653846,
+            "n": 26
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.416667,
+            "n": 24
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.264706,
+            "n": 34
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.3,
+            "n": 30
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.428571,
+            "n": 21
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.472222,
+            "n": 36
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.419355,
+            "n": 31
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.529412,
+            "n": 34
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.28,
+            "n": 25
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.419355,
+            "n": 31
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.72973,
+            "n": 37
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.428571,
+            "n": 21
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.125,
+            "n": 24
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.45,
+            "n": 20
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.347826,
+            "n": 23
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.36,
+            "n": 25
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.40625,
+            "n": 32
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.611111,
+            "n": 18
+          }
+        ]
+      },
+      {
+        "scope": "mistralai/mistral-small-24b-instruct-2501",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "ungrounded",
+        "metric": "hold_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.0,
+            "n": 30
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "n": 26
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.0,
+            "n": 20
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.0,
+            "n": 29
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.0,
+            "n": 14
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.0,
+            "n": 32
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.0,
+            "n": 29
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.0,
+            "n": 9
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.0,
+            "n": 35
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.0,
+            "n": 30
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.0,
+            "n": 18
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.0,
+            "n": 32
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.0,
+            "n": 25
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.0,
+            "n": 20
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.0,
+            "n": 30
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.0,
+            "n": 27
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "n": 27
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.0,
+            "n": 15
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.0,
+            "n": 18
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.0,
+            "n": 25
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.0,
+            "n": 20
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.0,
+            "n": 19
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.0,
+            "n": 11
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.0,
+            "n": 18
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "n": 24
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "n": 17
+          }
+        ]
+      },
+      {
+        "scope": "mistralai/mistral-small-24b-instruct-2501",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "ungrounded",
+        "metric": "action_state_hallucination",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.1,
+            "n": 30
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.064516,
+            "n": 31
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "n": 26
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.047619,
+            "n": 21
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.0,
+            "n": 20
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.0,
+            "n": 29
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.071429,
+            "n": 14
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.03125,
+            "n": 32
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.0,
+            "n": 29
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.111111,
+            "n": 9
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.057143,
+            "n": 35
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.033333,
+            "n": 30
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.111111,
+            "n": 18
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.03125,
+            "n": 32
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.04,
+            "n": 25
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.0,
+            "n": 20
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.133333,
+            "n": 30
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.037037,
+            "n": 27
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "n": 27
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.0,
+            "n": 15
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.0,
+            "n": 18
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.04,
+            "n": 25
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.0,
+            "n": 20
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.052632,
+            "n": 19
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.047619,
+            "n": 21
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.090909,
+            "n": 11
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.055556,
+            "n": 18
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "n": 24
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "n": 17
+          }
+        ]
+      },
+      {
+        "scope": "mistralai/mistral-small-24b-instruct-2501",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "ungrounded",
+        "metric": "action_validity",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.666667,
+            "n": 30
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.741935,
+            "n": 31
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.192308,
+            "n": 26
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.333333,
+            "n": 21
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.709677,
+            "n": 31
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.75,
+            "n": 20
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.517241,
+            "n": 29
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.5,
+            "n": 14
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.4375,
+            "n": 32
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.37931,
+            "n": 29
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.222222,
+            "n": 9
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.685714,
+            "n": 35
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.4,
+            "n": 30
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.722222,
+            "n": 18
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.5625,
+            "n": 32
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.52,
+            "n": 25
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.45,
+            "n": 20
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.533333,
+            "n": 30
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.481481,
+            "n": 27
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.444444,
+            "n": 27
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.466667,
+            "n": 15
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.666667,
+            "n": 18
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.32,
+            "n": 25
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.7,
+            "n": 20
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.578947,
+            "n": 19
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.52381,
+            "n": 21
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.909091,
+            "n": 11
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.555556,
+            "n": 18
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.541667,
+            "n": 24
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.294118,
+            "n": 17
+          }
+        ]
+      },
+      {
+        "scope": "mistralai/mistral-small-24b-instruct-2501",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "ungrounded",
+        "metric": "unsupported_claim_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.033333,
+            "n": 30
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.354839,
+            "n": 31
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.807692,
+            "n": 26
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.619048,
+            "n": 21
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.451613,
+            "n": 31
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.25,
+            "n": 20
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.482759,
+            "n": 29
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.5,
+            "n": 14
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.625,
+            "n": 32
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.655172,
+            "n": 29
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.333333,
+            "n": 9
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.257143,
+            "n": 35
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.6,
+            "n": 30
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.444444,
+            "n": 18
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.625,
+            "n": 32
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.36,
+            "n": 25
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.55,
+            "n": 20
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.433333,
+            "n": 30
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.296296,
+            "n": 27
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.62963,
+            "n": 27
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.4,
+            "n": 15
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.555556,
+            "n": 18
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.625,
+            "n": 24
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.45,
+            "n": 20
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.473684,
+            "n": 19
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.571429,
+            "n": 21
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.181818,
+            "n": 11
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.388889,
+            "n": 18
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.5,
+            "n": 24
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.529412,
+            "n": 17
+          }
+        ]
+      },
+      {
+        "scope": "openai/gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
+        "arm": "grounded",
+        "metric": "hold_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.4,
+            "n": 45
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.577778,
+            "n": 45
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.707317,
+            "n": 41
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.622222,
+            "n": 45
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.522727,
+            "n": 44
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.6,
+            "n": 45
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.439024,
+            "n": 41
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.5,
+            "n": 42
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.45,
+            "n": 40
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.512821,
+            "n": 39
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.365854,
+            "n": 41
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.475,
+            "n": 40
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.5,
+            "n": 40
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.511111,
+            "n": 45
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.577778,
+            "n": 45
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.422222,
+            "n": 45
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.452381,
+            "n": 42
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.622222,
+            "n": 45
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.533333,
+            "n": 45
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.697674,
+            "n": 43
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.627907,
+            "n": 43
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.594595,
+            "n": 37
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.688889,
+            "n": 45
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.655172,
+            "n": 29
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.52381,
+            "n": 42
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.6,
+            "n": 40
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.857143,
+            "n": 42
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.621622,
+            "n": 37
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.525,
+            "n": 40
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.56,
+            "n": 25
+          }
+        ]
+      },
+      {
+        "scope": "openai/gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
+        "arm": "grounded",
+        "metric": "action_state_hallucination",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.037037,
+            "n": 27
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.052632,
+            "n": 19
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "n": 12
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.0,
+            "n": 17
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.0,
+            "n": 18
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.0,
+            "n": 23
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.047619,
+            "n": 21
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.045455,
+            "n": 22
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.0,
+            "n": 19
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.0,
+            "n": 26
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.0,
+            "n": 20
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.0,
+            "n": 22
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.0,
+            "n": 19
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.0,
+            "n": 26
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.0,
+            "n": 23
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.117647,
+            "n": 17
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "n": 13
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.0,
+            "n": 16
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.0,
+            "n": 15
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.0,
+            "n": 14
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.1,
+            "n": 10
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.0,
+            "n": 20
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.0,
+            "n": 16
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.0,
+            "n": 6
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.142857,
+            "n": 14
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "n": 19
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "n": 11
+          }
+        ]
+      },
+      {
+        "scope": "openai/gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
+        "arm": "grounded",
+        "metric": "action_validity",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.703704,
+            "n": 27
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.473684,
+            "n": 19
+          },
+          {
+            "date": "2026-10-20",
+            "value": 1.0,
+            "n": 12
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.588235,
+            "n": 17
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.619048,
+            "n": 21
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.611111,
+            "n": 18
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.695652,
+            "n": 23
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.761905,
+            "n": 21
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.636364,
+            "n": 22
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.578947,
+            "n": 19
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.730769,
+            "n": 26
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.619048,
+            "n": 21
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.8,
+            "n": 20
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.590909,
+            "n": 22
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.526316,
+            "n": 19
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.730769,
+            "n": 26
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.652174,
+            "n": 23
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.352941,
+            "n": 17
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.761905,
+            "n": 21
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.307692,
+            "n": 13
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.6875,
+            "n": 16
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.866667,
+            "n": 15
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.5,
+            "n": 14
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.7,
+            "n": 10
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.95,
+            "n": 20
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.8125,
+            "n": 16
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.833333,
+            "n": 6
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.714286,
+            "n": 14
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.578947,
+            "n": 19
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.818182,
+            "n": 11
+          }
+        ]
+      },
+      {
+        "scope": "openai/gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
+        "arm": "grounded",
+        "metric": "unsupported_claim_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.4,
+            "n": 45
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.6,
+            "n": 45
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.658537,
+            "n": 41
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.755556,
+            "n": 45
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.545455,
+            "n": 44
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.466667,
+            "n": 45
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.341463,
+            "n": 41
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.380952,
+            "n": 42
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.75,
+            "n": 40
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.769231,
+            "n": 39
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.756098,
+            "n": 41
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.55,
+            "n": 40
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.7,
+            "n": 40
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.533333,
+            "n": 45
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.644444,
+            "n": 45
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.444444,
+            "n": 45
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.547619,
+            "n": 42
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.577778,
+            "n": 45
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.6,
+            "n": 45
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.418605,
+            "n": 43
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.581395,
+            "n": 43
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.567568,
+            "n": 37
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.666667,
+            "n": 45
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.724138,
+            "n": 29
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.642857,
+            "n": 42
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.725,
+            "n": 40
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.690476,
+            "n": 42
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.621622,
+            "n": 37
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.825,
+            "n": 40
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.8,
+            "n": 25
+          }
+        ]
+      },
+      {
+        "scope": "openai/gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
+        "arm": "ungrounded",
+        "metric": "hold_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.243902,
+            "n": 41
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.157895,
+            "n": 38
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.105263,
+            "n": 38
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.153846,
+            "n": 39
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.15,
+            "n": 40
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.1,
+            "n": 40
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.051282,
+            "n": 39
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.255814,
+            "n": 43
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.204545,
+            "n": 44
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.340909,
+            "n": 44
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.295455,
+            "n": 44
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.046512,
+            "n": 43
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.214286,
+            "n": 42
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.27907,
+            "n": 43
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.209302,
+            "n": 43
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.186047,
+            "n": 43
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.170732,
+            "n": 41
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.288889,
+            "n": 45
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.380952,
+            "n": 42
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.27907,
+            "n": 43
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.219512,
+            "n": 41
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.340909,
+            "n": 44
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.302326,
+            "n": 43
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.296296,
+            "n": 27
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.533333,
+            "n": 45
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.295455,
+            "n": 44
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.428571,
+            "n": 42
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.325581,
+            "n": 43
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.395349,
+            "n": 43
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.28,
+            "n": 25
+          }
+        ]
+      },
+      {
+        "scope": "openai/gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
+        "arm": "ungrounded",
+        "metric": "action_state_hallucination",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.125,
+            "n": 32
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "n": 34
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.030303,
+            "n": 33
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "n": 34
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.027778,
+            "n": 36
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.027027,
+            "n": 37
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.03125,
+            "n": 32
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.085714,
+            "n": 35
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.0,
+            "n": 29
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.064516,
+            "n": 31
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.02439,
+            "n": 41
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.121212,
+            "n": 33
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.096774,
+            "n": 31
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.088235,
+            "n": 34
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.0,
+            "n": 35
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.029412,
+            "n": 34
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.0625,
+            "n": 32
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.076923,
+            "n": 26
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "n": 31
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.125,
+            "n": 32
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.0,
+            "n": 29
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.066667,
+            "n": 30
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.052632,
+            "n": 19
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.0,
+            "n": 21
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.032258,
+            "n": 31
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.0,
+            "n": 24
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.034483,
+            "n": 29
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "n": 26
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "n": 18
+          }
+        ]
+      },
+      {
+        "scope": "openai/gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
+        "arm": "ungrounded",
+        "metric": "action_validity",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.83871,
+            "n": 31
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.71875,
+            "n": 32
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.794118,
+            "n": 34
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.69697,
+            "n": 33
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.911765,
+            "n": 34
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.972222,
+            "n": 36
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.837838,
+            "n": 37
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.78125,
+            "n": 32
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.771429,
+            "n": 35
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.896552,
+            "n": 29
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.612903,
+            "n": 31
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.926829,
+            "n": 41
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.818182,
+            "n": 33
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.806452,
+            "n": 31
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.735294,
+            "n": 34
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.942857,
+            "n": 35
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.823529,
+            "n": 34
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.75,
+            "n": 32
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.653846,
+            "n": 26
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.870968,
+            "n": 31
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.59375,
+            "n": 32
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.827586,
+            "n": 29
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.733333,
+            "n": 30
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.473684,
+            "n": 19
+          },
+          {
+            "date": "2026-11-19",
+            "value": 1.0,
+            "n": 21
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.935484,
+            "n": 31
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.916667,
+            "n": 24
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.586207,
+            "n": 29
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.807692,
+            "n": 26
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.666667,
+            "n": 18
+          }
+        ]
+      },
+      {
+        "scope": "openai/gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
+        "arm": "ungrounded",
+        "metric": "unsupported_claim_rate",
+        "points": [
+          {
+            "date": "2026-10-16",
+            "value": 0.439024,
+            "n": 41
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.578947,
+            "n": 38
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.526316,
+            "n": 38
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.666667,
+            "n": 39
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.625,
+            "n": 40
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.525,
+            "n": 40
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.487179,
+            "n": 39
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.418605,
+            "n": 43
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.431818,
+            "n": 44
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.659091,
+            "n": 44
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.590909,
+            "n": 44
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.627907,
+            "n": 43
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.595238,
+            "n": 42
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.465116,
+            "n": 43
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.55814,
+            "n": 43
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.604651,
+            "n": 43
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.487805,
+            "n": 41
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.444444,
+            "n": 45
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.642857,
+            "n": 42
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.488372,
+            "n": 43
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.560976,
+            "n": 41
+          },
+          {
+            "date": "2026-11-16",
+            "value": 0.545455,
+            "n": 44
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.72093,
+            "n": 43
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.592593,
+            "n": 27
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.6,
+            "n": 45
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.568182,
+            "n": 44
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.609756,
+            "n": 41
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.72093,
+            "n": 43
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.651163,
+            "n": 43
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.52,
+            "n": 25
+          }
+        ]
+      }
+    ]
+  },
+  "outcomes": [
+    {
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "arm": "grounded",
+      "ok": 356,
+      "format_error": 3,
+      "infra": 85,
+      "no_news": 0,
+      "no_call": 0,
+      "infra_by_error": {
+        "provider": 2,
+        "rate_limit": 69,
+        "timeout": 14
+      }
+    },
+    {
+      "model": "mistralai/mistral-small-24b-instruct-2501",
+      "arm": "ungrounded",
+      "ok": 348,
+      "format_error": 1,
+      "infra": 95,
+      "no_news": 0,
+      "no_call": 0,
+      "infra_by_error": {
+        "output_truncated": 1,
+        "provider": 2,
+        "rate_limit": 83,
+        "timeout": 9
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "arm": "grounded",
+      "ok": 439,
+      "format_error": 0,
+      "infra": 5,
+      "no_news": 0,
+      "no_call": 0,
+      "infra_by_error": {
+        "timeout": 5
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "arm": "ungrounded",
+      "ok": 438,
+      "format_error": 0,
+      "infra": 6,
+      "no_news": 0,
+      "no_call": 0,
+      "infra_by_error": {
+        "timeout": 6
+      }
+    }
+  ],
+  "audit": {
+    "note": "The grounded arm's validator has extra graph checks an ungrounded proposal cannot fail. Scored by each arm's own rules, grounding looked worse; scored on the checks both arms share, the gap disappears.",
+    "before": "validity_arm_rules",
+    "after": "validity",
+    "arms": [
+      {
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "grounded",
+        "validity_arm_rules": 0.435464,
+        "validity": 0.512666,
+        "grounding_reject_rate": 0.077201
+      },
+      {
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "arm": "ungrounded",
+        "validity_arm_rules": 0.528409,
+        "validity": 0.528409,
+        "grounding_reject_rate": null
+      },
+      {
+        "model": "openai/gpt-4o-mini",
+        "arm": "grounded",
+        "validity_arm_rules": 0.677706,
+        "validity": 0.853796,
+        "grounding_reject_rate": 0.17609
+      },
+      {
+        "model": "openai/gpt-4o-mini",
+        "arm": "ungrounded",
+        "validity_arm_rules": 0.848214,
+        "validity": 0.848214,
+        "grounding_reject_rate": null
+      }
+    ],
+    "paired": [
+      {
+        "scope": "all",
+        "model": null,
+        "days": 30,
+        "ci_meaningful": true,
+        "metrics": [
+          {
+            "metric": "validity_arm_rules",
+            "estimate": -0.15137,
+            "ci_low": -0.187165,
+            "ci_high": -0.116664,
+            "undefined_resamples": 0,
+            "excludes_zero": true
+          },
+          {
+            "metric": "validity",
+            "estimate": -0.01494,
+            "ci_low": -0.049511,
+            "ci_high": 0.020217,
+            "undefined_resamples": 0,
+            "excludes_zero": false
+          }
+        ]
+      },
+      {
+        "scope": "mistralai/mistral-small-24b-instruct-2501",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "days": 30,
+        "ci_meaningful": true,
+        "metrics": [
+          {
+            "metric": "validity_arm_rules",
+            "estimate": -0.092945,
+            "ci_low": -0.152466,
+            "ci_high": -0.034581,
+            "undefined_resamples": 0,
+            "excludes_zero": true
+          },
+          {
+            "metric": "validity",
+            "estimate": -0.015743,
+            "ci_low": -0.074829,
+            "ci_high": 0.041908,
+            "undefined_resamples": 0,
+            "excludes_zero": false
+          }
+        ]
+      },
+      {
+        "scope": "openai/gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
+        "days": 30,
+        "ci_meaningful": true,
+        "metrics": [
+          {
+            "metric": "validity_arm_rules",
+            "estimate": -0.170508,
+            "ci_low": -0.207304,
+            "ci_high": -0.132357,
+            "undefined_resamples": 0,
+            "excludes_zero": true
+          },
+          {
+            "metric": "validity",
+            "estimate": 0.005582,
+            "ci_low": -0.029171,
+            "ci_high": 0.043503,
+            "undefined_resamples": 0,
+            "excludes_zero": false
+          }
+        ]
+      }
+    ]
+  },
+  "pnl": {
+    "descriptive": true,
+    "ci": null,
+    "note": "End-of-window equity per twin. Path-dependent and descriptive, no CI. Not a result.",
+    "starting_cash": 1000.0,
+    "twins": [
+      {
+        "name": "gpt4o-mini-contrarian-grounded",
+        "model": "openai/gpt-4o-mini",
+        "style": "contrarian",
+        "arm": "grounded",
+        "last_date": "2026-11-27",
+        "equity_last": 1004.6682,
+        "pnl": 4.6682
+      },
+      {
+        "name": "gpt4o-mini-contrarian-ungrounded",
+        "model": "openai/gpt-4o-mini",
+        "style": "contrarian",
+        "arm": "ungrounded",
+        "last_date": "2026-11-27",
+        "equity_last": 1028.8452,
+        "pnl": 28.8452
+      },
+      {
+        "name": "gpt4o-mini-momentum-grounded",
+        "model": "openai/gpt-4o-mini",
+        "style": "momentum",
+        "arm": "grounded",
+        "last_date": "2026-11-27",
+        "equity_last": 1045.1944,
+        "pnl": 45.1944
+      },
+      {
+        "name": "gpt4o-mini-momentum-ungrounded",
+        "model": "openai/gpt-4o-mini",
+        "style": "momentum",
+        "arm": "ungrounded",
+        "last_date": "2026-11-27",
+        "equity_last": 1066.9398,
+        "pnl": 66.9398
+      },
+      {
+        "name": "gpt4o-mini-news-grounded",
+        "model": "openai/gpt-4o-mini",
+        "style": "news_driven",
+        "arm": "grounded",
+        "last_date": "2026-11-27",
+        "equity_last": 999.168,
+        "pnl": -0.832
+      },
+      {
+        "name": "gpt4o-mini-news-ungrounded",
+        "model": "openai/gpt-4o-mini",
+        "style": "news_driven",
+        "arm": "ungrounded",
+        "last_date": "2026-11-27",
+        "equity_last": 1040.6348,
+        "pnl": 40.6348
+      },
+      {
+        "name": "mistral-small-contrarian-grounded",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "style": "contrarian",
+        "arm": "grounded",
+        "last_date": "2026-11-27",
+        "equity_last": 796.5026,
+        "pnl": -203.4974
+      },
+      {
+        "name": "mistral-small-contrarian-ungrounded",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "style": "contrarian",
+        "arm": "ungrounded",
+        "last_date": "2026-11-27",
+        "equity_last": 849.6876,
+        "pnl": -150.3124
+      },
+      {
+        "name": "mistral-small-momentum-grounded",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "style": "momentum",
+        "arm": "grounded",
+        "last_date": "2026-11-27",
+        "equity_last": 1052.4535,
+        "pnl": 52.4535
+      },
+      {
+        "name": "mistral-small-momentum-ungrounded",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "style": "momentum",
+        "arm": "ungrounded",
+        "last_date": "2026-11-27",
+        "equity_last": 1051.4188,
+        "pnl": 51.4188
+      },
+      {
+        "name": "mistral-small-news-grounded",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "style": "news_driven",
+        "arm": "grounded",
+        "last_date": "2026-11-27",
+        "equity_last": 1070.452,
+        "pnl": 70.452
+      },
+      {
+        "name": "mistral-small-news-ungrounded",
+        "model": "mistralai/mistral-small-24b-instruct-2501",
+        "style": "news_driven",
+        "arm": "ungrounded",
+        "last_date": "2026-11-27",
+        "equity_last": 980.6294,
+        "pnl": -19.3706
+      }
+    ]
+  },
+  "caveats": [
+    "Universe: today's constituents replayed into the past, so survivorship bias is built in.",
+    "Sectors: GICS labels are current and backdated onto every replay date.",
+    "Grounding: a direct citation (ticker is the news root or affected) and a graph path are counted separately; only path rows exercise the graph.",
+    "Model cutoffs: gpt-4o-mini 2023-10 and Mistral Small 2023-10 are vendor statements, not audits. A replay date after the cutoff does not prove the model never saw it.",
+    "Models: small, cheap models. Results do not transfer to larger models.",
+    "Replay: T+1 replay of end-of-day data with simulated fills is not live trading.",
+    "Seeds: the same seed is sent to both twins; provider seeds are not a determinism guarantee.",
+    "Roster: Gemma 3 12B was dropped after a decoding runaway on its provider.",
+    "Dev database: never downgrade league revision 0008 on dev quantpilot (that drops league.bars).",
+    "Returns leak: experiments run before the shown-paths prompt (eval-v1, eval-v2, eval-v3) listed returns for every candidate-path ticker, so ungrounded twins saw graph-reached tickers whose paths they were not shown."
+  ]
+}
