@@ -48,6 +48,7 @@ from app.league.lab_metrics import (
     view_exists,
     view_is_current,
 )
+from app.league.sim.clock import SystemClock
 
 SCHEMA = "lab-snapshot-v1"
 LEAGUE_REVISION = "0012"
@@ -332,7 +333,7 @@ def build_snapshot(
         )
     days = sorted({row.session_date for row in rows})
     cost = sum((Decimal(row.cost_usd or 0) for row in rows), Decimal("0"))
-    stamp = (generated_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    stamp = (generated_at or SystemClock(0).now()).astimezone(timezone.utc)
     snapshot = {
         "schema": SCHEMA,
         "meta": {
