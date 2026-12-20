@@ -36,6 +36,8 @@ flowchart LR
     CYC["decision cycle (cycle.py): grounded / ungrounded twins via OpenRouter"]
     RISK["risk engine (sim/risk.py)"] --> FILL["fill simulator (sim/fills.py)"]
     VIEW[("view league.lab_twin_days")] --> LAB["lab_metrics.py + print_lab_summary.py"]
+    LAB --> SNAP["lab_snapshot.py: export script + GET /api/league/lab"]
+    SNAP --> PAGE["Next.js /lab (committed eval-v3.json)"]
   end
 
   MAS --> PUB
@@ -49,7 +51,7 @@ flowchart LR
   LB -- "events.impact" --> KAF
 ```
 
-The league decision cycle is plain Python, not LangGraph: gather context → propose orders (JSON schema) → validate → deterministic risk check → fill. The Eval Lab is a CLI over a Postgres view; there is no league API endpoint. Full design: [docs/QUANTPILOT_LEAGUE.md](./docs/QUANTPILOT_LEAGUE.md) and [ARCHITECTURE.md](./ARCHITECTURE.md).
+The league decision cycle is plain Python, not LangGraph: gather context → propose orders (JSON schema) → validate → deterministic risk check → fill. The Eval Lab reads a Postgres view: a CLI summary, a read-only snapshot API (`GET /api/league/lab/…`) and the `/lab` dashboard, which renders a committed aggregate snapshot. Full design: [docs/QUANTPILOT_LEAGUE.md](./docs/QUANTPILOT_LEAGUE.md) and [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Tech stack
 
@@ -137,6 +139,24 @@ Research desk: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm i
 3. **Metrics:** validity on shared checks, hold rate, unsupported-claim rate (shadow graph link for the ungrounded arm), state hallucination (selling a ticker not held), format errors.
 4. **Statistics:** grounded minus ungrounded per session date, percentile block bootstrap over dates (10,000 resamples, fixed seed, 95% CI).
 5. **Run:** eval-v3, 30 XNYS sessions (2026-10-16 to 2026-11-27), T+1 replay, $2.32 of model spend.
+
+## Eval Lab dashboard
+
+![Eval Lab /lab page: headline, gpt-4o-mini tiles, forest plot of paired differences, daily trend, cycle outcomes, self-audit and twin table](./docs/img/lab-desktop.png)
+
+`/lab` shows the eval-v3 results: the gpt-4o-mini headline and tiles, a forest plot of every paired difference with 95% CIs (all pairs or per model), daily per-arm trends, cycle outcomes (ok, format errors, infrastructure losses), the validity self-audit, the twin table and the caveats. Every number comes from [`frontend/public/data/lab/eval-v3.json`](./frontend/public/data/lab/eval-v3.json), an aggregate-only snapshot (no news text, prices or ticker rows; a test enforces this). P&L appears only in the twin table, labelled descriptive with no CI. Mobile view: [docs/img/lab-mobile.png](./docs/img/lab-mobile.png).
+
+```bash
+cd frontend && npm install && npm run dev    # http://localhost:3000/lab, reads the committed snapshot; no backend needed
+npm test                                     # lib/lab formatters + the page rendered from the committed snapshot
+
+# Live mode: the page fetches GET /api/league/lab/eval-v3/snapshot and falls back to the snapshot with a notice
+NEXT_PUBLIC_LAB_SOURCE=api NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm run dev
+
+# Regenerate the snapshot from a database that holds the run (read-only; same builder as the API)
+backend/.venv/bin/python scripts/export_lab_snapshot.py --experiment eval-v3 \
+  --out frontend/public/data/lab/eval-v3.json
+```
 
 ## Limitations
 
