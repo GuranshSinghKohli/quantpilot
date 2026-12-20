@@ -1864,7 +1864,7 @@ def test_stale_news_on_attempt_two_is_a_style_drop() -> None:
         assert session.scalar(select(Order).where(Order.cycle_id == cycle.id)) is None
 
 
-def test_both_twins_see_the_same_returns_and_unavailable_is_literal() -> None:
+def test_returns_follow_the_shown_paths_and_unavailable_is_literal() -> None:
     def _cypher(query, params):
         del query, params
         return []
@@ -1925,11 +1925,17 @@ def test_both_twins_see_the_same_returns_and_unavailable_is_literal() -> None:
         )
         left_returns = left.calls[0]["user"].split("returns:\n", 1)[1].split("\nThe fenced", 1)[0]
         right_returns = right.calls[0]["user"].split("returns:\n", 1)[1].split("\nThe fenced", 1)[0]
-        assert left_returns == right_returns
+        # QQC is reached only by the candidate path QQB -> QQC. The grounded twin is
+        # shown that path and gets QQC's returns; the ungrounded twin is shown no
+        # path, so QQC is not in its prompt at all.
         assert '"ticker": "QQC"' in left_returns
         assert '"ret_20d": "-8.1%"' in left_returns
-        assert '"ticker": "QQA"' in left_returns
-        assert '"ret_3d": "unavailable"' in left_returns
+        assert '"ticker": "QQC"' not in right_returns
+        assert "QQC" not in right.calls[0]["user"]
+        for side in (left_returns, right_returns):
+            assert '"ticker": "QQA"' in side
+            assert '"ticker": "QQB"' in side
+            assert '"ret_3d": "unavailable"' in side
         assert "COMPETES_WITH" in left.calls[0]["user"]
         assert "COMPETES_WITH" not in right.calls[0]["user"]
 
