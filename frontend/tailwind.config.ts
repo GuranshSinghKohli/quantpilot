@@ -20,6 +20,7 @@ const config: Config = {
         },
         osd: "#e0e0e0",
         readout: "#6b7280",
+        "lab-muted": "#a3a3b8",
         caution: {
           DEFAULT: "#00ff88",
           deep: "#00c46a",
