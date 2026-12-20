@@ -34,6 +34,7 @@ from app.routers import (
     retrieval,
     research,
     investigations,
+    league_lab,
     memory,
     observability,
     stocks,
@@ -103,6 +104,7 @@ app.include_router(entities.router, prefix="/api")
 app.include_router(events.router, prefix="/api")
 app.include_router(retrieval.router, prefix="/api")
 app.include_router(research.router, prefix="/api")
+app.include_router(league_lab.router, prefix="/api")
 
 
 @app.middleware("http")

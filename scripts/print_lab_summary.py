@@ -23,7 +23,7 @@ _BACKEND = Path(__file__).resolve().parents[1] / "backend"
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
-from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.settings import get_settings  # noqa: E402
@@ -36,6 +36,8 @@ from app.league.lab_metrics import (  # noqa: E402
     mixed_prompt_versions,
     prompt_versions,
     render_summary,
+    view_exists,
+    view_is_current,
 )
 from app.league.local_url import assert_localhost_database_url  # noqa: E402
 
@@ -47,31 +49,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
     parser.add_argument("--database-url", help="Default: DATABASE_URL from settings. Localhost only.")
     return parser.parse_args(argv)
-
-
-def view_exists(session: Session) -> bool:
-    return session.execute(text("SELECT to_regclass(:name)"), {"name": VIEW}).scalar() is not None
-
-
-REQUIRED_COLUMNS = (
-    "grounding1",  # 0011
-    "action_units1",  # 0011
-    "action_passed1",  # 0011
-    "action_linked1",  # 0012
-    "action_unlinked1",  # 0012
-)
-
-
-def view_is_current(session: Session) -> bool:
-    """0011 adds the shared-rules columns and 0012 the trade-only claim columns."""
-    found = session.execute(
-        text(
-            "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'league' "
-            "AND table_name = 'lab_twin_days' AND column_name = ANY(:names)"
-        ),
-        {"names": list(REQUIRED_COLUMNS)},
-    ).scalar()
-    return found == len(REQUIRED_COLUMNS)
 
 
 def main(argv: list[str] | None = None) -> int:

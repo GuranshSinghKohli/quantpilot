@@ -102,6 +102,18 @@ CAVEATS = (
     "listed returns for every candidate-path ticker, so ungrounded twins saw graph-reached "
     "tickers whose paths they were not shown.",
 )
+# The same reason lists the view uses for format1 and runaway1.
+FORMAT_REJECTS = ("malformed_json", "bad_size", "bad_action", "bad_confidence")
+RUNAWAY_REJECTS = ("decoder_runaway", "output_truncated")
+# 0011 adds the shared-rules columns and 0012 the trade-only claim columns.
+REQUIRED_COLUMNS = (
+    "grounding1",
+    "action_units1",
+    "action_passed1",
+    "action_linked1",
+    "action_unlinked1",
+)
+CYCLE_OUTCOMES = ("ok", "format_error", "infra", "no_news", "no_call")
 
 
 @dataclass(frozen=True)
@@ -185,6 +197,74 @@ def prompt_versions(session: Session, experiment_id: str) -> dict[str, list[str]
     for name, version in rows:
         versions.setdefault(name, []).append(version)
     return versions
+
+
+def view_exists(session: Session) -> bool:
+    return session.execute(text("SELECT to_regclass(:name)"), {"name": VIEW}).scalar() is not None
+
+
+def view_is_current(session: Session) -> bool:
+    found = session.execute(
+        text(
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'league' "
+            "AND table_name = 'lab_twin_days' AND column_name = ANY(:names)"
+        ),
+        {"names": list(REQUIRED_COLUMNS)},
+    ).scalar()
+    return found == len(REQUIRED_COLUMNS)
+
+
+def cycle_outcomes(session: Session, experiment_id: str) -> list[dict]:
+    """Replay cycles per (model, arm, outcome, infra error), counted once each.
+
+    infra, no_news and no_call use the view's buckets in the view's order, so
+    ok + format_error equals the view's eligible. format_error is an eligible
+    cycle whose attempt 1 had a format reject (unusable model output).
+    """
+    rows = session.execute(
+        text(
+            """
+            WITH c AS (
+                SELECT a.llm_model, a.grounding_enabled, ac.error, ac.attempts,
+                       (SELECT r->>'reason' FROM jsonb_array_elements(ac.first_attempt_rejects) r
+                         WHERE r->>'reason' = ANY(:runaway) LIMIT 1) AS runaway,
+                       EXISTS (SELECT 1 FROM jsonb_array_elements(ac.first_attempt_rejects) r
+                                WHERE r->>'reason' = ANY(:format)) AS has_format
+                  FROM league.agent_cycles ac
+                  JOIN league.agents a ON a.id = ac.agent_id
+                 WHERE ac.run_mode = 'replay_t1' AND ac.experiment_id = :experiment
+            )
+            SELECT llm_model, grounding_enabled,
+                   CASE WHEN error = ANY(:infra) OR runaway IS NOT NULL THEN 'infra'
+                        WHEN error = 'no_news' THEN 'no_news'
+                        WHEN attempts = 0 THEN 'no_call'
+                        WHEN has_format THEN 'format_error'
+                        ELSE 'ok' END AS outcome,
+                   CASE WHEN error = ANY(:infra) THEN error
+                        WHEN runaway IS NOT NULL THEN runaway END AS infra_error,
+                   count(*) AS cycles
+              FROM c
+             GROUP BY 1, 2, 3, 4
+             ORDER BY 1, 2 DESC, 3, 4
+            """
+        ),
+        {
+            "experiment": experiment_id,
+            "infra": list(INFRA_ERRORS),
+            "runaway": list(RUNAWAY_REJECTS),
+            "format": list(FORMAT_REJECTS),
+        },
+    ).all()
+    return [
+        {
+            "llm_model": model,
+            "grounding_enabled": bool(grounded),
+            "outcome": outcome,
+            "infra_error": infra_error,
+            "cycles": int(cycles),
+        }
+        for model, grounded, outcome, infra_error, cycles in rows
+    ]
 
 
 def mixed_prompt_versions(versions: dict[str, list[str]]) -> dict[str, list[str]]:
