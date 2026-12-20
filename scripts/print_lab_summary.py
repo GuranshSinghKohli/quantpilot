@@ -1,12 +1,12 @@
 """Print the Week 3 lab summary for one experiment. Read-only.
 
-Reads ``league.lab_twin_days`` (league revision 0009) and prints per-twin and
+Reads ``league.lab_twin_days`` (league revision 0011) and prints per-twin and
 per-model attempt-1 rates, grounded-minus-ungrounded differences with a
 day-block bootstrap CI, infra and no_news counts, cumulative cost, and the
 caveats. P&L lines are descriptive and path-dependent.
 
-The database must be localhost. If the view is missing the script says so
-and exits 2; it does not migrate. If any twin has more than one
+The database must be localhost. If the view is missing or older than 0011 the
+script says so and exits 2; it does not migrate. If any twin has more than one
 prompt_version in the experiment, it prints the versions and exits 3.
 
 Example:
@@ -53,6 +53,18 @@ def view_exists(session: Session) -> bool:
     return session.execute(text("SELECT to_regclass(:name)"), {"name": VIEW}).scalar() is not None
 
 
+def view_is_0011(session: Session) -> bool:
+    """0011 adds the shared-rules columns; an older view cannot give comparable validity."""
+    found = session.execute(
+        text(
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'league' "
+            "AND table_name = 'lab_twin_days' "
+            "AND column_name IN ('grounding1', 'action_units1', 'action_passed1')"
+        )
+    ).scalar()
+    return found == 3
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
@@ -76,6 +88,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"{VIEW} is missing: this database is below league revision 0009. "
                     "0009 adds only this view.",
+                    file=sys.stderr,
+                )
+                return 2
+            if not view_is_0011(session):
+                print(
+                    f"{VIEW} predates league revision 0011 (shared-rules validity). "
+                    "Upgrade the league schema; this script does not migrate.",
                     file=sys.stderr,
                 )
                 return 2

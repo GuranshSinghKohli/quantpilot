@@ -162,6 +162,26 @@ class RejectReason(str, Enum):
     PRICE_UNAVAILABLE = "price_unavailable"
 
 
+# Codes only the grounded validator can return: an ungrounded proposal is valid
+# once it passes the shared checks (schema, news, placement, style, ambiguity,
+# sell/held). Lab validity counts these as a pass; migration 0011 holds a copy.
+GROUNDING_ONLY_REJECTS = frozenset(
+    {
+        RejectReason.PATH_EMPTY.value,
+        RejectReason.PATH_TOO_LONG.value,
+        RejectReason.PATH_SELF_HOP.value,
+        RejectReason.PATH_REVISITS.value,
+        RejectReason.PATH_NOT_CONNECTED.value,
+        RejectReason.PATH_NOT_AT_NEWS.value,
+        RejectReason.PATH_NOT_AT_TICKER.value,
+        RejectReason.PATH_BAD_TYPE.value,
+        RejectReason.PATH_EDGE_MISSING.value,
+        RejectReason.NEWS_NOT_ON_PATH.value,
+        RejectReason.TICKER_HAS_NO_ENTITY.value,
+    }
+)
+
+
 _PATH_TEXT = {
     "graph path is empty": RejectReason.PATH_EMPTY.value,
     "graph path is longer than 3 hops": RejectReason.PATH_TOO_LONG.value,

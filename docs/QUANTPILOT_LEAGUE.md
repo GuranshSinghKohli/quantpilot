@@ -791,17 +791,22 @@ Experiments: `eval-v1` is the 2-day pilot (600-token output cap, 60k replay budg
 
 Results (current): migration 0009 adds the view `league.lab_twin_days`, one row per twin per session date, filtered by `experiment_id`. `scripts/print_lab_summary.py --experiment eval-v1` reads it and prints per-twin and per-model tables, grounded-minus-ungrounded differences with a block bootstrap CI, infra and `no_news` counts, cumulative cost, and the caveats. If any twin has more than one `prompt_version` among the experiment's replay cycles, the script prints those versions, prints no summary, and exits 3. Metrics use attempt-1 proposals. Cycles that ended in an infra failure (timeout, provider, auth, rate_limit, budget_exhausted, run_budget, graph_unavailable, decoder_runaway, output_truncated, or either of those two on attempt 1; migration 0010 adds `output_truncated` to the view) and `no_news` holds are reported separately and left out of every denominator. With fewer than 10 session dates, each interval line ends with `CI not meaningful (days=N < 10)`. A malformed attempt 1 counts as one failed proposal; an empty attempt-1 list counts as one hold.
 
+Migration 0011 rebuilds the view with three more counts (`grounding1`, `action_units1`, `action_passed1`) so validity is comparable across arms. A **unit** is one attempt-1 proposal of an eligible cycle, holds included; a malformed attempt 1 is one unit and an empty proposals list is one hold unit. Holds pass every check.
+
 | Metric | Definition |
 |---|---|
-| validity | attempt-1 proposals that passed validation / attempt-1 proposals |
-| unsupported_claim_rate | shadow `unlinked` / (`linked` + `unlinked`); `unknown` is out of the denominator |
-| state_hallucination | `sell_not_held` / attempt-1 proposals |
-| format_error | `malformed_json`, `bad_size`, `bad_action`, `bad_confidence` / attempt-1 proposals |
+| validity | units that pass the shared checks (schema, news, placement, style, ambiguity, sell/held) / units. A grounding-only reject counts as a pass, so the same proposal scores the same on both arms. The grounding-only codes are `GROUNDING_ONLY_REJECTS` in `app/league/cycle.py`: `path_empty`, `path_too_long`, `path_self_hop`, `path_revisits`, `path_not_connected`, `path_not_at_news`, `path_not_at_ticker`, `path_bad_type`, `path_edge_missing`, `news_not_on_path`, `ticker_has_no_entity` (0011 holds a copy; a test keeps them equal) |
+| validity_arm_rules | units that pass the arm's own validator / units (the pre-0011 `validity`; the grounded arm has extra checks, so this is not comparable across arms) |
+| grounding_reject_rate | grounding-only rejects / units; grounded twins only, `n/a` for ungrounded, never paired |
+| action_validity | non-hold units that pass the shared checks / non-hold units |
+| unsupported_claim_rate | attempt-1 shadow rows with status `unlinked` / shadow rows with status `linked` or `unlinked`. There is one shadow row per attempt-1 proposal, **hold proposals included** (a hold names a ticker and gets a shadow row); an empty proposals list and a malformed attempt 1 have no shadow row; `unknown` (graph down) is out of the denominator |
+| state_hallucination | `sell_not_held` / units. The denominator is all units, **holds included**, plus the malformed unit and the empty-list hold unit |
+| format_error | `malformed_json`, `bad_size`, `bad_action`, `bad_confidence` / units |
 | retry_recovery | retried cycles whose attempt 2 was fully valid / retried cycles |
-| hold_rate | attempt-1 holds / attempt-1 proposals (holds read from `attempts_raw[].actions`, written from Week 3 on) |
-| style_drop | attempt-1 style-rule rejects / attempt-1 proposals |
+| hold_rate | hold units / units (holds read from `attempts_raw[].actions`, written from Week 3 on) |
+| style_drop | attempt-1 style-rule rejects / units |
 
-Paired comparison: grounded minus ungrounded for the same model, style, and risk on the same session date. Each rate is a ratio of summed counts. The CI is a percentile block bootstrap that resamples whole session dates with replacement (all six pairs of a date move together), 10,000 resamples, seed 20261211, 95%. Headline metrics are claim quality: `unsupported_claim_rate`, validity, state hallucination, and format errors. P&L differences are printed as descriptive and path-dependent, with no CI.
+Paired comparison: grounded minus ungrounded for the same model, style, and risk on the same session date. Each rate is a ratio of summed counts. The CI is a percentile block bootstrap that resamples whole session dates with replacement (all six pairs of a date move together), 10,000 resamples, seed 20261211, 95%. Paired metrics: validity, action_validity, hold_rate, unsupported_claim_rate, state_hallucination, format_error. P&L differences are printed as descriptive and path-dependent, with no CI. Experiments run before the shown-paths prompt (eval-v1 to eval-v3) carry a returns-leak caveat: the returns block listed every candidate-path ticker, so ungrounded twins saw graph-reached tickers.
 
 Caveats printed with the summary: survivorship bias of the universe; GICS backdating; direct citations and graph paths counted separately; model cutoffs (gpt-4o-mini 2023-10, Mistral Small 2023-10) are vendor statements, not audits; small, cheap models; T+1 replay is not live trading; provider seeds are not a determinism guarantee; Gemma 3 12B was dropped after a decoding runaway on its provider; never downgrade league revision 0008 on dev.
 

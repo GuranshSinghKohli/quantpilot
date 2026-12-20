@@ -1,18 +1,26 @@
 """Week 3 lab metrics: attempt-1 rates, grounded-minus-ungrounded pairs, and a day-block bootstrap.
 
-Input rows come from ``league.lab_twin_days`` (migration 0009), one per twin
+Input rows come from ``league.lab_twin_days`` (migration 0011), one per twin
 per replay session date. Every rate is a ratio of summed counts, so a day
 with more proposals weighs more. A rate whose denominator is zero is ``None``.
 
-Rates on attempt-1 proposals (infra cycles and no_news holds excluded):
+Rates on attempt-1 units (infra cycles and no_news holds excluded). A unit is
+one attempt-1 proposal, holds included; a malformed attempt 1 is one unit and
+an empty proposals list is one hold unit.
 
-- validity = passed / proposals
-- unsupported_claim_rate = unlinked / (linked + unlinked); unknown is left out
-- state_hallucination = sell_not_held / proposals
-- format_error = malformed_json, bad_size, bad_action, bad_confidence / proposals
+- validity = units passing the shared checks / units. A grounding-only reject
+  (``GROUNDING_ONLY_REJECTS``) counts as a pass, so both arms face the same test.
+- validity_arm_rules = units passing the arm's own validator / units
+- grounding_reject_rate = grounding-only rejects / units; grounded rows only
+- action_validity = non-hold units passing the shared checks / non-hold units
+- unsupported_claim_rate = unlinked / (linked + unlinked) attempt-1 shadow rows.
+  Every attempt-1 proposal has a shadow row, holds included; an empty list and
+  a malformed attempt 1 have none; unknown is left out
+- state_hallucination = sell_not_held / units, holds included
+- format_error = malformed_json, bad_size, bad_action, bad_confidence / units
 - retry_recovery = retried cycles that attempt 2 made valid / retried cycles
-- hold_rate = holds / proposals
-- style_drop = attempt-1 style-rule rejects / proposals
+- hold_rate = holds / units
+- style_drop = attempt-1 style-rule rejects / units
 
 The paired difference is grounded minus ungrounded for the same model, style,
 and risk on the same session date. The bootstrap resamples whole session
@@ -38,7 +46,10 @@ MIN_CI_DAYS = 10
 
 # name -> (numerator fields, denominator fields)
 METRICS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "validity": (("passed1",), ("proposals1",)),
+    "validity": (("passed1", "grounding1"), ("proposals1",)),
+    "validity_arm_rules": (("passed1",), ("proposals1",)),
+    "grounding_reject_rate": (("grounding1",), ("proposals1",)),
+    "action_validity": (("action_passed1",), ("action_units1",)),
     "unsupported_claim_rate": (("unlinked1",), ("linked1", "unlinked1")),
     "state_hallucination": (("sell_not_held1",), ("proposals1",)),
     "format_error": (("format1",), ("proposals1",)),
@@ -46,7 +57,16 @@ METRICS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "hold_rate": (("holds1",), ("proposals1",)),
     "style_drop": (("style1",), ("proposals1",)),
 }
-HEADLINE = ("unsupported_claim_rate", "validity", "state_hallucination", "format_error")
+# Undefined for an ungrounded twin, so never paired.
+GROUNDED_ONLY_METRICS = frozenset({"grounding_reject_rate"})
+HEADLINE = (
+    "validity",
+    "action_validity",
+    "hold_rate",
+    "unsupported_claim_rate",
+    "state_hallucination",
+    "format_error",
+)
 INFRA_ERRORS = (
     "timeout",
     "provider",
@@ -71,6 +91,9 @@ CAVEATS = (
     "Seeds: the same seed is sent to both twins; provider seeds are not a determinism guarantee.",
     "Roster: Gemma 3 12B was dropped after a decoding runaway on its provider.",
     "Dev database: never downgrade league revision 0008 on dev quantpilot (that drops league.bars).",
+    "Returns leak: experiments run before the shown-paths prompt (eval-v1, eval-v2, eval-v3) "
+    "listed returns for every candidate-path ticker, so ungrounded twins saw graph-reached "
+    "tickers whose paths they were not shown.",
 )
 
 
@@ -102,6 +125,9 @@ class TwinDay:
     cost_usd: Decimal = Decimal("0")
     cost_unknown: int = 0
     equity_close: Decimal | None = None
+    grounding1: int = 0
+    action_units1: int = 0
+    action_passed1: int = 0
 
 
 _COUNTS = tuple(
@@ -163,6 +189,8 @@ def total(rows: Iterable[TwinDay], name: str) -> int:
 
 def rate(rows: Sequence[TwinDay], metric: str) -> Decimal | None:
     numer, denom = METRICS[metric]
+    if metric in GROUNDED_ONLY_METRICS and any(not row.grounding_enabled for row in rows):
+        return None
     bottom = sum(total(rows, name) for name in denom)
     if bottom == 0:
         return None
@@ -273,6 +301,8 @@ def block_bootstrap(
     A resample whose denominators are zero for either twin is undefined and
     left out of the percentiles; the count is reported.
     """
+    if metric in GROUNDED_ONLY_METRICS:
+        raise ValueError(f"{metric} is undefined for an ungrounded twin and is not paired")
     if resamples < 1:
         raise ValueError("resamples must be positive")
     if not 0 < level < 1:
@@ -352,7 +382,20 @@ def _fmt(value) -> str:
 
 
 def _rate_header() -> str:
-    return "  " + " ".join(f"{name}" for name in METRICS)
+    return "  name n n_action " + " ".join(f"{name}" for name in METRICS)
+
+
+def _definitions() -> list[str]:
+    return [
+        "definitions (unit = one attempt-1 proposal, holds included; malformed = 1 unit; "
+        "empty list = 1 hold unit)",
+        "  validity = units passing shared checks / units (grounding-only rejects count as pass)",
+        "  validity_arm_rules = units passing the arm's own validator / units",
+        "  grounding_reject_rate = grounding-only rejects / units (grounded only)",
+        "  action_validity = non-hold units passing shared checks / non-hold units",
+        "  unsupported_claim_rate = unlinked / (linked + unlinked) shadow rows (hold proposals in)",
+        "  state_hallucination = sell_not_held / units (holds in)",
+    ]
 
 
 def render_summary(
@@ -373,6 +416,8 @@ def render_summary(
         f"no_call={total(rows, 'no_call')}",
         f"infra_errors_counted {','.join(INFRA_ERRORS)}",
         "",
+        *_definitions(),
+        "",
         "per_twin (attempt-1 rates)",
         _rate_header(),
     ]
@@ -382,7 +427,7 @@ def render_summary(
         values = " ".join(_fmt(rate(members, metric)) for metric in METRICS)
         lines.append(
             f"  {name} {sample.llm_model} {sample.style}/{sample.risk_level} {side} "
-            f"n={total(members, 'proposals1')} {values} "
+            f"n={total(members, 'proposals1')} n_action={total(members, 'action_units1')} {values} "
             f"no_news={total(members, 'no_news')} infra={total(members, 'infra')}"
         )
     lines.append("")
@@ -396,7 +441,7 @@ def render_summary(
             values = " ".join(_fmt(rate(side_rows, metric)) for metric in METRICS)
             lines.append(
                 f"  {model} {'grounded' if grounded else 'ungrounded'} "
-                f"n={total(side_rows, 'proposals1')} {values} "
+                f"n={total(side_rows, 'proposals1')} n_action={total(side_rows, 'action_units1')} {values} "
                 f"no_news={total(side_rows, 'no_news')} infra={total(side_rows, 'infra')}"
             )
     lines.append("")
