@@ -7,11 +7,10 @@ import {
   headlineClaim,
   pct,
   pp,
-  verdict,
   type LabSnapshot,
 } from "@/lib/lab";
 import { NOT_SHIPPED, REPO_URL, STACK_CHIPS } from "@/lib/stack";
-import { ArmSwatch, VERDICT_TONE } from "@/components/lab/LabParts";
+import { ArmSwatch, VerdictChip } from "@/components/lab/LabParts";
 import { ARM_COLOR } from "@/components/lab/palette";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
@@ -28,33 +27,30 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
     { arm: "grounded" as const, label: "Grounded", value: headline.to },
   ];
   return (
-    <Link
-      href="/lab"
-      data-testid="headline-card"
-      className="group block rounded-card border border-line bg-surface p-6 shadow-subtle transition-colors duration-base ease-out-expo hover:border-line-strong hover:bg-raised sm:p-8"
-    >
+    <div data-testid="headline-card" className="rounded-card border border-line bg-surface p-6 shadow-subtle sm:p-8">
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-center">
         <div>
           <p className="text-28 font-semibold text-fg sm:text-40">{headlineClaim(headline)}</p>
-          <p className="num mt-4 text-14 leading-relaxed text-muted">
+          <p className="num mt-4 text-16 leading-relaxed text-muted">
             {pct(headline.from)} → {pct(headline.to)} of trades · {pp(headline.diff?.estimate)}, 95% CI{" "}
             {ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)} · {count(snapshot.meta.session_dates.count)}{" "}
             paired session days
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-3">
-            <Badge tone={VERDICT_TONE[verdict(headline.diff).tone]} dot>
-              {headline.diff?.excludes_zero ? "CI excludes 0" : "CI includes 0"}
-            </Badge>
-            <span className="inline-flex items-center gap-1.5 text-14 font-medium text-brand">
+            <VerdictChip item={headline.diff} align="start" />
+            <Link
+              href="/lab"
+              className="group inline-flex items-center gap-1.5 rounded-[6px] text-15 font-medium text-brand hover:underline hover:underline-offset-4"
+            >
               See the evidence in the Eval Lab
               <ArrowRight aria-hidden className="h-4 w-4 transition-transform duration-base ease-out-expo group-hover:translate-x-0.5" />
-            </span>
+            </Link>
           </div>
         </div>
         <div className="space-y-3" aria-hidden>
           {bars.map((bar) => (
             <div key={bar.arm}>
-              <div className="mb-1.5 flex items-center justify-between text-12">
+              <div className="mb-1.5 flex items-center justify-between text-14">
                 <span className="flex items-center gap-2 text-fg">
                   <ArmSwatch arm={bar.arm} />
                   {bar.label}
@@ -69,10 +65,10 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
               </div>
             </div>
           ))}
-          <p className="text-12 text-muted">{headline.name}: hallucinated sells as a share of trades.</p>
+          <p className="text-14 text-muted">{headline.name}: hallucinated sells as a share of trades.</p>
         </div>
       </div>
-    </Link>
+    </div>
   );
 }
 
@@ -80,15 +76,14 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
   const { meta } = snapshot;
   const styles = new Set(snapshot.per_twin.map((twin) => twin.style)).size;
   return (
-    <div className="space-y-14">
+    <div className="space-y-16">
       <header className="space-y-5">
-        <h1 className="max-w-[30ch] text-28 font-semibold text-fg sm:text-40">
-          Research agents that cite their evidence, and a paired test of whether a knowledge graph keeps LLM agents
-          honest.
+        <h1 className="max-w-[26ch] text-28 font-semibold text-fg sm:text-40">
+          Does a knowledge graph make LLM agents hallucinate less?
         </h1>
-        <p className="max-w-[70ch] text-16 leading-relaxed text-muted">
-          A data and AI systems project: Kafka, Spark, Postgres, Neo4j and LangGraph wired end to end, plus an
-          evaluation with confidence intervals. It is a research bench, not a trading product.
+        <p className="max-w-[64ch] text-16 leading-relaxed text-muted sm:text-20 sm:leading-relaxed">
+          A paired test of twin trading agents over {count(meta.session_dates.count)} replayed market days, on a Kafka ·
+          Spark · Postgres · Neo4j · LangGraph platform.
         </p>
         <div className="flex flex-wrap gap-3">
           <ButtonLink href="/lab" variant="primary">
@@ -118,13 +113,13 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
             </h2>
             <Badge>Needs the backend</Badge>
           </div>
-          <p className="mt-3 text-14 leading-relaxed text-muted">
+          <p className="mt-3 text-16 leading-relaxed text-muted">
             LangGraph specialists (news, company, technology, market, evidence) answer from a bounded evidence package.
             A hallucination guard and a verifier mark every finding supported, uncertain or unsupported, with its source
             URL. Jobs run through a Postgres outbox and Kafka.
           </p>
           <div className="mt-auto pt-5">
-            <Link href="/research" className="inline-flex items-center gap-1.5 rounded-[6px] text-14 font-medium text-brand hover:underline hover:underline-offset-4">
+            <Link href="/research" className="inline-flex items-center gap-1.5 rounded-[6px] text-15 font-medium text-brand hover:underline hover:underline-offset-4">
               Open Research
               <ArrowRight aria-hidden className="h-4 w-4" />
             </Link>
@@ -140,13 +135,13 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
               Works offline
             </Badge>
           </div>
-          <p className="mt-3 text-14 leading-relaxed text-muted">
+          <p className="mt-3 text-16 leading-relaxed text-muted">
             {count(snapshot.per_twin.length)} paper-trading twins ({count(meta.models.length)} models × {count(styles)} styles ×
             grounded or not) on a T+1 replay of {count(meta.session_dates.count)} sessions. Only the grounded twin sees Neo4j
             candidate paths. Every difference is paired, with a block-bootstrap CI.
           </p>
           <div className="mt-auto pt-5">
-            <Link href="/lab" className="inline-flex items-center gap-1.5 rounded-[6px] text-14 font-medium text-brand hover:underline hover:underline-offset-4">
+            <Link href="/lab" className="inline-flex items-center gap-1.5 rounded-[6px] text-15 font-medium text-brand hover:underline hover:underline-offset-4">
               Open the Eval Lab
               <ArrowRight aria-hidden className="h-4 w-4" />
             </Link>
@@ -170,10 +165,10 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
         <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
           {STACK_CHIPS.map((group) => (
             <div key={group.group}>
-              <h3 className="mb-2 text-12 font-medium text-muted">{group.group}</h3>
+              <h3 className="mb-2 text-14 font-medium text-muted">{group.group}</h3>
               <ul className="flex flex-wrap gap-1.5">
                 {group.items.map((item) => (
-                  <li key={item} className="rounded-pill border border-line bg-surface px-2.5 py-1 text-12 text-fg">
+                  <li key={item} className="rounded-pill border border-line bg-surface px-2.5 py-1 text-14 text-fg">
                     {item}
                   </li>
                 ))}
@@ -181,10 +176,10 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
             </div>
           ))}
           <div>
-            <h3 className="mb-2 text-12 font-medium text-muted">Target design, not shipped</h3>
+            <h3 className="mb-2 text-14 font-medium text-muted">Target design, not shipped</h3>
             <ul className="flex flex-wrap gap-1.5">
               {NOT_SHIPPED.map((item) => (
-                <li key={item} className="rounded-pill border border-dashed border-line-strong px-2.5 py-1 text-12 text-muted">
+                <li key={item} className="rounded-pill border border-dashed border-line-strong px-2.5 py-1 text-14 text-muted">
                   {item}
                 </li>
               ))}

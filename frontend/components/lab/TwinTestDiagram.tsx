@@ -24,11 +24,11 @@ function Box({ x, y, w, h, title, lines, arm }: BoxSpec) {
       <rect x={x} y={y} width={w} height={h} rx={10} fill={BOX} stroke={stroke} strokeWidth={arm ? 1.5 : 1} />
       {arm === "grounded" && <circle cx={x + 19} cy={y + 23} r={6} fill={ARM_COLOR.grounded} />}
       {arm === "ungrounded" && <rect x={x + 13} y={y + 17} width={12} height={12} fill={ARM_COLOR.ungrounded} />}
-      <text x={textX} y={y + 28} fill={FG} fontSize={14} fontWeight={600}>
+      <text x={textX} y={y + 28} fill={FG} fontSize={15} fontWeight={600}>
         {title}
       </text>
       {lines.map((line, i) => (
-        <text key={line} x={x + 16} y={y + 52 + i * 19} fill={MUTED} fontSize={13}>
+        <text key={line} x={x + 16} y={y + 52 + i * 19} fill={MUTED} fontSize={14}>
           {line}
         </text>
       ))}

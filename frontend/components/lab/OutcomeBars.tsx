@@ -18,8 +18,8 @@ function value(entry: OutcomeEntry, key: SegmentKey): number {
 export default function OutcomeBars({ outcomes }: { outcomes: OutcomeEntry[] }) {
   const shown = SEGMENTS.filter((segment) => outcomes.some((entry) => value(entry, segment.key) > 0));
   return (
-    <div data-testid="outcome-bars">
-      <ul className="mb-5 flex flex-wrap gap-x-5 gap-y-2 text-12 text-muted" aria-label="Outcome legend">
+    <div data-testid="outcome-bars" data-chart="outcomes">
+      <ul className="mb-5 flex flex-wrap gap-x-5 gap-y-2 text-14 text-muted" aria-label="Outcome legend">
         {shown.map((segment) => (
           <li key={segment.key} className="flex items-center gap-2">
             <span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ background: segment.color }} />
@@ -40,7 +40,7 @@ export default function OutcomeBars({ outcomes }: { outcomes: OutcomeEntry[] }) 
                   {modelLabel(entry.model)}
                   <span className="text-muted">{ARM_LABEL[entry.arm].toLowerCase()}</span>
                 </span>
-                <span className="num text-12 text-muted">{count(total)} cycles</span>
+                <span className="num text-14 text-muted">{count(total)} cycles</span>
               </div>
               <div
                 className="flex h-3 w-full gap-px overflow-hidden rounded-pill bg-raised"
@@ -55,7 +55,7 @@ export default function OutcomeBars({ outcomes }: { outcomes: OutcomeEntry[] }) 
                   />
                 ))}
               </div>
-              <p className="num mt-2 text-12 leading-relaxed text-muted">
+              <p className="num mt-2 text-14 leading-relaxed text-muted">
                 ok {count(entry.ok)} ({pct(total ? entry.ok / total : null)}) · format {count(entry.format_error)} · infra{" "}
                 {count(entry.infra)} ({pct(total ? entry.infra / total : null)})
                 {infra.length > 0 && <> = {infra.map(([name, n]) => `${name} ${count(n)}`).join(", ")}</>}

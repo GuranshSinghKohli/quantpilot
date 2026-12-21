@@ -41,7 +41,7 @@ typography:
   ui: "Inter (next/font, --font-sans); headings 600, sentence case"
   numbers: "JetBrains Mono 400/500/600 (next/font, --font-mono), tabular-nums, numbers and code only"
   wordmark: "QuantPilot in Inter 600, letter-spacing -0.02em"
-  scale: [12, 14, 16, 20, 28, 40]
+  scale: "tick 12 (axis ticks only), 14 secondary, 15-16 body, 20, 28, 40"
 spacing: "4/8 px grid; content max width 1200 px"
 radius: { control: "10px", card: "12px", pill: "9999px" }
 motion: { fast: "150ms", base: "200ms", ease: "cubic-bezier(0.16, 1, 0.3, 1)" }
@@ -58,6 +58,8 @@ Applies to the shell and the three main pages: `/` (Overview), `/research` and `
 - The accent blue is only for primary buttons, links, focus rings and the selected toggle or segment. Everything else is neutral. Positive, negative and warn carry meaning (effect direction, verification status, errors) and are not decoration.
 - No decoration effects: no glow, neon, scanlines, grid or CRT backgrounds, pixel fonts, glitch text or mascots.
 - Headings are Inter 600 in sentence case, never all caps. Letter-spaced labels are allowed only for tiny section eyebrows.
+- Type scale: body text is 15–16 px, secondary text (labels, captions, notes, badges, tooltips, mono footnotes) is 14 px, and 12 px (`text-tick`) is used only for chart axis ticks. `frontend/lib/labPolish.test.ts` scans the redesigned components and fails on any 12 px text class or SVG text under 12 px.
+- Verdicts are plain language: "Clear effect (95% CI)" when the interval does not include 0, "No clear effect" when it does. The chip is a focusable button whose tooltip gives the exact difference and CI.
 - Motion is functional only: 150–200 ms colour and transform transitions on hover, toggles and tab changes. `prefers-reduced-motion` turns transitions and smooth scrolling off.
 
 ## Themes
@@ -91,7 +93,8 @@ Coloured badges have a tinted border and coloured text but no fill. A 6% tint pu
 ## Charts
 
 - Grounded is the accent blue with a circle marker and a solid line; ungrounded is neutral grey with a square marker and a dashed line. The two greys and blues also differ in lightness, but the shape and dash are what keep the arms distinct without colour; a DOM test checks the marker shapes and the legend dash.
-- Forest plot: filled marker and a coloured verdict badge (positive when grounding helps, negative when it hurts) when the 95% CI excludes 0; hollow marker and a neutral "No clear effect" badge otherwise. The zero line is dashed. Each row is focusable and has a tooltip with arm rates, the difference, the CI and n.
+- Forest plot: opens on gpt-4o-mini with four rows (hallucinated sells, hold rate, trade validity, shared-rules validity); "Show all metrics" reveals the rest, and the model toggle stays. Filled marker and a coloured "Clear effect (95% CI)" chip (positive when grounding helps, negative when it hurts) when the interval does not include 0; hollow marker and a neutral "No clear effect" chip otherwise. The zero line is dashed and the axis is shared across model views. Each row is focusable and has a tooltip with arm rates, the difference, the CI and n.
+- Daily trend: the line is a trailing 5-session average (drawn once 3 of the 5 days have data); the daily values are faint dots (35% opacity) that keep the circle and square shapes, with a `<title>` giving the rate and n. A note under the chart says "Line = 5-day average".
 - Cycle outcomes: ok is a neutral mark, format errors are warn, infrastructure losses are negative, excluded is grey; segments are separated by a 1 px gap.
 - Charts are hand-built SVG and HTML; there is no chart library. SVG colours use the same CSS variables, so charts switch with the theme.
 
@@ -105,6 +108,7 @@ Coloured badges have a tinted border and coloured text but no fill. A 6% tint pu
 | `Tooltip` | Hover or focus opens, Escape or blur closes; the trigger gets `aria-describedby` |
 | `Badge`, `Dot` | Status labels: neutral, accent, positive, negative or warn |
 | `Callout` | Inline info, warn, error or success message with an icon |
+| `Disclosure` | Collapsed-by-default card on `<details>` with a header, a one-line hint and Show/Hide; content stays in the page |
 | `EmptyState`, `ErrorState` | Calm states with an explanation and next actions |
 | `Skeleton` | Loading placeholders; pulse, static under reduced motion |
 | `SectionHeader` | Section title with an anchor link that appears on hover or focus |
@@ -114,3 +118,7 @@ Coloured badges have a tinted border and coloured text but no fill. A 6% tint pu
 Shell (`frontend/components/shell/AppShell.tsx`): skip link, left rail with the wordmark, icons and labels at `md` and up, a bottom bar on mobile, a sticky top bar with the page title (the wordmark on mobile), the data-source chip and the theme toggle. The chip dot is positive green only when a live API answered; static snapshot, checking and offline are grey.
 
 Lab-specific parts live in `frontend/components/lab/` (forest plot, trend chart, outcome bars, audit gap bars, twin-test diagram, sortable twin table, sticky section nav).
+
+## Eval Lab layout
+
+Sections are 80 px apart (112 px from `lg`), and a desktop viewport shows at most two charts; `qa/capture-lab.mjs` scrolls the page at 1440×900 and fails if more than two `[data-chart]` elements are in view (the KPI row counts as one). The results, forest plot, daily trend and self-audit are always open. Cycle outcomes, the twin-test diagram and the twin table are collapsed behind `Disclosure` headers. The audit stays expanded because it is the story of the run.

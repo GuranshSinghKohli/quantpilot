@@ -95,7 +95,7 @@ function SideNav() {
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex min-h-14 flex-col items-center justify-center gap-1 text-12 transition-colors duration-fast",
+                    "flex min-h-14 flex-col items-center justify-center gap-1 text-14 transition-colors duration-fast",
                     active ? "font-medium text-fg" : "text-muted hover:text-fg"
                   )}
                 >
@@ -119,7 +119,7 @@ export function SourceChip({ state, label }: { state: SourceState; label: string
     <span
       data-testid="source-chip"
       data-state={state}
-      className="inline-flex max-w-full items-center gap-2 truncate rounded-pill border border-line-strong bg-surface px-3 py-1 text-12 text-fg"
+      className="inline-flex max-w-full items-center gap-2 truncate rounded-pill border border-line-strong bg-surface px-3 py-1 text-14 text-fg"
     >
       <span
         aria-hidden

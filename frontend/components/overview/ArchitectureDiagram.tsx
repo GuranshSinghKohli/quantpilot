@@ -34,7 +34,7 @@ function Lane({ title, path, nodes, branch }: { title: string; path: string; nod
     <div>
       <div className="mb-3 flex flex-wrap items-baseline gap-x-3">
         <h3 className="text-14 font-semibold text-fg">{title}</h3>
-        <span className="font-mono text-12 text-muted">{path}</span>
+        <span className="font-mono text-14 text-muted">{path}</span>
       </div>
       <ol className="flex flex-col items-stretch gap-1.5 lg:flex-row lg:items-center lg:gap-1">
         {nodes.map((node, index) => (
@@ -46,8 +46,8 @@ function Lane({ title, path, nodes, branch }: { title: string; path: string; nod
               </li>
             )}
             <li className="rounded-control border border-line bg-raised px-3 py-2 lg:min-w-0 lg:flex-1">
-              <p className="text-12 font-medium text-fg">{node.name}</p>
-              <p className="mt-0.5 text-12 leading-snug text-muted">{node.detail}</p>
+              <p className="text-14 font-medium text-fg">{node.name}</p>
+              <p className="mt-0.5 text-14 leading-snug text-muted">{node.detail}</p>
             </li>
           </Fragment>
         ))}
@@ -61,8 +61,8 @@ function Lane({ title, path, nodes, branch }: { title: string; path: string; nod
               <ul className="grid grid-cols-2 gap-1.5 lg:grid-cols-1" aria-label="Postgres feeds both">
                 {branch.map((node) => (
                   <li key={node.name} className="rounded-control border border-line bg-raised px-3 py-2">
-                    <p className="text-12 font-medium text-fg">{node.name}</p>
-                    <p className="mt-0.5 text-12 leading-snug text-muted">{node.detail}</p>
+                    <p className="text-14 font-medium text-fg">{node.name}</p>
+                    <p className="mt-0.5 text-14 leading-snug text-muted">{node.detail}</p>
                   </li>
                 ))}
               </ul>
@@ -80,7 +80,7 @@ export default function ArchitectureDiagram() {
     <figure className="space-y-6" aria-label="Architecture: platform lane and league lane">
       <Lane title="Platform lane" path="app/pipeline, app/research" nodes={PLATFORM} branch={PLATFORM_BRANCH} />
       <Lane title="League lane" path="app/league" nodes={LEAGUE} />
-      <figcaption className="text-12 leading-relaxed text-muted">
+      <figcaption className="text-14 leading-relaxed text-muted">
         The lanes share Postgres and Neo4j. Neo4j candidate paths ground the decision cycle; league orders and impact
         events also publish to Kafka. Full diagram in the README.
       </figcaption>

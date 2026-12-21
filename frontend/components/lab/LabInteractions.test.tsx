@@ -8,6 +8,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import {
   LAB_STATIC_PATH,
   costLabel,
+  forestOrder,
+  headlineModel,
   isLabSnapshot,
   metricLabel,
   modelLabel,
@@ -39,9 +41,10 @@ test("forest model toggle switches the plotted scope and its rows", () => {
   const data = snapshot();
   render(<LabDashboard snapshot={data} source="static" notice={null} />);
   const plot = screen.getByTestId("forest-plot");
-  assert.equal(plot.getAttribute("data-scope"), "all");
+  assert.equal(plot.getAttribute("data-scope"), headlineModel(data));
   const group = screen.getByRole("radiogroup", { name: "Forest plot model" });
   const model = data.meta.models[0];
+  assert.notEqual(model, headlineModel(data), "the clicked model differs from the default");
   fireEvent.click(within(group).getByRole("radio", { name: modelLabel(model) }));
   assert.equal(within(group).getByRole("radio", { name: modelLabel(model) }).getAttribute("aria-checked"), "true");
   assert.equal(screen.getByTestId("forest-plot").getAttribute("data-scope"), model);
@@ -50,7 +53,7 @@ test("forest model toggle switches the plotted scope and its rows", () => {
   const rows = screen.getByTestId("forest-plot").querySelectorAll("li[data-metric]");
   assert.deepEqual(
     [...rows].map((row) => [row.getAttribute("data-metric"), row.getAttribute("data-excludes-zero")]),
-    scope.metrics.map((item) => [item.metric, item.excludes_zero ? "true" : "false"])
+    forestOrder(scope.metrics).map(({ item }) => [item.metric, item.excludes_zero ? "true" : "false"])
   );
 });
 
@@ -58,13 +61,19 @@ test("segmented controls move with arrow keys", () => {
   const data = snapshot();
   render(<LabDashboard snapshot={data} source="static" notice={null} />);
   const group = screen.getByRole("radiogroup", { name: "Forest plot model" });
-  const [first, second] = within(group).getAllByRole("radio");
-  assert.equal(first.getAttribute("tabindex"), "0");
-  assert.equal(second.getAttribute("tabindex"), "-1");
-  fireEvent.keyDown(first, { key: "ArrowRight" });
-  assert.equal(second.getAttribute("aria-checked"), "true");
-  assert.equal(document.activeElement, second);
-  assert.equal(screen.getByTestId("forest-plot").getAttribute("data-scope"), data.meta.models[0]);
+  const radios = within(group).getAllByRole("radio");
+  const checked = radios.findIndex((radio) => radio.getAttribute("aria-checked") === "true");
+  assert.equal(radios[checked].getAttribute("tabindex"), "0");
+  for (const [index, radio] of radios.entries()) {
+    if (index !== checked) assert.equal(radio.getAttribute("tabindex"), "-1");
+  }
+  const previous = radios[checked - 1];
+  fireEvent.keyDown(radios[checked], { key: "ArrowLeft" });
+  assert.equal(previous.getAttribute("aria-checked"), "true");
+  assert.equal(document.activeElement, previous);
+  const scopes = ["all", ...data.meta.models];
+  assert.equal(scopes[checked], headlineModel(data));
+  assert.equal(screen.getByTestId("forest-plot").getAttribute("data-scope"), scopes[checked - 1]);
 });
 
 test("daily metric selector changes the plotted metric", () => {
@@ -81,7 +90,9 @@ test("daily metric selector changes the plotted metric", () => {
 test("forest tooltip shows exact values on focus and hover, and hides on Escape", () => {
   const data = snapshot();
   render(<LabDashboard snapshot={data} source="static" notice={null} />);
-  const first = data.paired[0].metrics[0];
+  const scope = data.paired.find((item) => item.model === headlineModel(data));
+  assert.ok(scope);
+  const first = scope.metrics[0];
   const row = screen.getByTestId("forest-plot").querySelector(`li[data-metric="${first.metric}"]`);
   assert.ok(row instanceof HTMLElement);
   const trigger = within(row).getByRole("img");
@@ -91,7 +102,7 @@ test("forest tooltip shows exact values on focus and hover, and hides on Escape"
   fireEvent.focus(trigger);
   assert.equal(tip.hidden, false);
   assert.ok(tip.textContent?.includes(`Difference ${pp(first.estimate, 2)}`));
-  assert.ok(tip.textContent?.includes(`n = ${data.paired[0].days} paired session days`));
+  assert.ok(tip.textContent?.includes(`n = ${scope.days} paired session days`));
   fireEvent.keyDown(trigger, { key: "Escape" });
   assert.equal(tip.hidden, true);
   fireEvent.mouseEnter(trigger.parentElement as HTMLElement);

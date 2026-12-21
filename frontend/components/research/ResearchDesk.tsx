@@ -170,7 +170,7 @@ export default function ResearchDesk({
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-12 text-muted">Try</span>
+            <span className="text-14 text-muted">Try</span>
             {EXAMPLE_PROMPTS.map((prompt) => (
               <button
                 key={prompt}
@@ -179,13 +179,13 @@ export default function ResearchDesk({
                   setQuery(prompt);
                   input.current?.focus();
                 }}
-                className="max-w-full truncate rounded-pill border border-line bg-surface px-3 py-1.5 text-left text-12 text-fg transition-colors duration-fast hover:border-line-strong hover:bg-raised"
+                className="max-w-full truncate rounded-pill border border-line bg-surface px-3 py-1.5 text-left text-14 text-fg transition-colors duration-fast hover:border-line-strong hover:bg-raised"
               >
                 {prompt}
               </button>
             ))}
           </div>
-          <p id="research-status" aria-live="polite" className="text-12 text-muted">
+          <p id="research-status" aria-live="polite" className="text-14 text-muted">
             {health === "checking" && "Checking the research API…"}
             {health === "offline" && "The backend is offline, so Run research is disabled."}
             {health === "online" && !busy && "Connected to the research API."}
@@ -265,8 +265,8 @@ function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean
           <Badge tone={!polling && model.status === "succeeded" ? "positive" : "neutral"} dot>
             {model.statusLabel}
           </Badge>
-          {model.researchId && <span className="num text-12 text-muted">{model.researchId}</span>}
-          {model.planSource && <span className="text-12 text-muted">plan source {model.planSource}</span>}
+          {model.researchId && <span className="num text-14 text-muted">{model.researchId}</span>}
+          {model.planSource && <span className="text-14 text-muted">plan source {model.planSource}</span>}
         </div>
       </Card>
 
@@ -274,7 +274,7 @@ function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean
         <ResultSection title="Executive summary">
           <ul className="space-y-2">
             {model.summary.map((item) => (
-              <li key={item.statement} className="text-14 leading-relaxed text-fg">
+              <li key={item.statement} className="text-16 leading-relaxed text-fg">
                 {item.statement}
               </li>
             ))}
@@ -314,7 +314,7 @@ function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean
             {model.excluded.map((item) => (
               <li key={item.statement} className="rounded-control border border-line bg-surface p-4">
                 <Stamp type={item.findingType} verification={item.verification} />
-                <p className="mt-2 text-14 leading-relaxed text-muted">{item.statement}</p>
+                <p className="mt-2 text-16 leading-relaxed text-muted">{item.statement}</p>
               </li>
             ))}
           </ul>
@@ -326,7 +326,7 @@ function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean
           {model.limitations.length === 0 ? (
             <p className="text-14 text-muted">No additional limitations were recorded.</p>
           ) : (
-            <ul className="list-disc space-y-1.5 pl-5 text-14 leading-relaxed text-fg">
+            <ul className="list-disc space-y-1.5 pl-5 text-16 leading-relaxed text-fg">
               {model.limitations.map((item) => (
                 <li key={item}>{item}</li>
               ))}
@@ -337,7 +337,7 @@ function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean
 
       {model.agents.length > 0 && (
         <ResultSection title="Agent runs">
-          <ul className="num space-y-1 text-12 text-muted">
+          <ul className="num space-y-1 text-14 text-muted">
             {model.agents.map((agent) => (
               <li key={`${agent.agent}-${agent.attempt}`}>
                 {agent.agent} {agent.status}
@@ -363,7 +363,7 @@ function Finding({ item, citations }: { item: FindingView; citations: CitationVi
   return (
     <li className="rounded-control border border-line bg-surface p-4">
       <Stamp type={item.findingType} verification={item.verification} />
-      <p className="mt-3 text-14 leading-relaxed text-fg">{item.statement}</p>
+      <p className="mt-3 text-16 leading-relaxed text-fg">{item.statement}</p>
       {linked.length > 0 && (
         <ul className="mt-3 space-y-1.5">
           {linked.map((citation, index) => (
@@ -377,7 +377,7 @@ function Finding({ item, citations }: { item: FindingView; citations: CitationVi
 
 function Citation({ citation, index }: { citation: CitationView; index: number }) {
   return (
-    <li className="text-12 leading-relaxed text-muted">
+    <li className="text-14 leading-relaxed text-muted">
       <span className="num text-fg">[{index}] </span>
       {citation.kind === "market_fact" ? "Market data" : citation.title}
       {citation.publisher ? ` · ${citation.publisher}` : ""}
@@ -402,10 +402,10 @@ function MarketCard({ citation }: { citation: CitationView }) {
   return (
     <li className="overflow-x-auto rounded-control border border-line bg-surface p-4">
       <p className="text-14 font-medium text-fg">Market data · {market.symbol}</p>
-      <p className="mt-1 text-12 text-muted">
+      <p className="mt-1 text-14 text-muted">
         Relative return vs {market.benchmark}. {market.method}
       </p>
-      <table className="num mt-3 w-full min-w-[28rem] text-left text-12 text-fg">
+      <table className="num mt-3 w-full min-w-[28rem] text-left text-14 text-fg">
         <thead>
           <tr className="text-muted">
             <th className="py-1 pr-3 font-normal">Window</th>
@@ -425,7 +425,7 @@ function MarketCard({ citation }: { citation: CitationView }) {
           ))}
         </tbody>
       </table>
-      <p className="num mt-2 text-12 text-muted">
+      <p className="num mt-2 text-14 text-muted">
         {market.volumeRatio ? `Volume ratio ${market.volumeRatio}` : "Volume ratio unavailable"}
         {market.volatility ? ` · Window volatility ${market.volatility}` : ""}
         {market.eventTradingDate ? ` · T0 ${market.eventTradingDate}` : ""}

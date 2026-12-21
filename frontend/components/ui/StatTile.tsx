@@ -35,7 +35,7 @@ export function StatTile({
       {...rest}
     >
       <h3 className="text-14 font-medium text-fg">{label}</h3>
-      {description && <p className="mt-1 text-12 leading-relaxed text-muted">{description}</p>}
+      {description && <p className="mt-1 text-14 leading-relaxed text-muted">{description}</p>}
       <p className="num mt-4 text-40 font-medium text-fg">{value}</p>
       {caption && <div className="mt-1 text-14 text-muted">{caption}</div>}
       {delta && (
@@ -47,13 +47,13 @@ export function StatTile({
             )}
           >
             {delta.value}
-            {delta.ci && <span className="text-12 text-muted">95% CI {delta.ci}</span>}
+            {delta.ci && <span className="text-14 text-muted">95% CI {delta.ci}</span>}
           </span>
           {delta.verdict}
         </div>
       )}
       {sparkline && <div className="mt-5">{sparkline}</div>}
-      {footnote && <div className="mt-auto pt-3 text-12 text-muted">{footnote}</div>}
+      {footnote && <div className="mt-auto pt-3 text-14 text-muted">{footnote}</div>}
     </article>
   );
 }

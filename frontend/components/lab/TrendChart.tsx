@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { metricLabel, niceMax, pct, type Arm, type DailySeries } from "@/lib/lab";
+import { ROLLING_DAYS, metricLabel, niceMax, pct, rollingMean, type Arm, type DailySeries } from "@/lib/lab";
 import { ARM_COLOR, ARM_LABEL, ARMS, CHART } from "./palette";
 
 function useWidth(initial: number) {
@@ -31,7 +31,7 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
   const values = lines.flatMap(({ line }) => line.points.map((p) => p.value));
   const top = niceMax(values);
   const compact = width < 520;
-  const height = compact ? 220 : 260;
+  const height = compact ? 240 : 300;
   const pad = { left: compact ? 40 : 48, right: 12, top: 12, bottom: 28 };
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
@@ -49,12 +49,12 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
   function path(line: DailySeries): string {
     let d = "";
     let open = false;
-    line.points.forEach((point, index) => {
-      if (point.value == null) {
+    rollingMean(line.points.map((point) => point.value)).forEach((value, index) => {
+      if (value == null) {
         open = false;
         return;
       }
-      d += `${open ? "L" : "M"}${x(index).toFixed(1)},${y(point.value).toFixed(1)}`;
+      d += `${open ? "L" : "M"}${x(index).toFixed(1)},${y(value).toFixed(1)}`;
       open = true;
     });
     return d;
@@ -66,12 +66,12 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
   });
 
   return (
-    <div ref={ref} className="w-full" data-testid="trend-chart" data-metric={metric}>
+    <div ref={ref} className="w-full" data-testid="trend-chart" data-chart="trend" data-metric={metric}>
       <svg
         width={width}
         height={height}
         role="img"
-        aria-label={`${metricLabel(metric)} per session, grounded and ungrounded, ${dates[0] ?? ""} to ${dates[dates.length - 1] ?? ""}`}
+        aria-label={`${metricLabel(metric)}, ${ROLLING_DAYS}-day average with daily values, grounded and ungrounded, ${dates[0] ?? ""} to ${dates[dates.length - 1] ?? ""}`}
         className="block max-w-full"
       >
         {yTicks.map((tick) => (
@@ -81,7 +81,7 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
               x={pad.left - 6}
               y={y(tick) + 3.5}
               textAnchor="end"
-              fontSize="11"
+              fontSize="12"
               fill={CHART.axis}
               fontFamily="var(--font-mono), monospace"
             >
@@ -95,7 +95,7 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
             x={x(index)}
             y={height - 8}
             textAnchor={index === 0 ? "start" : index === lastIndex ? "end" : "middle"}
-            fontSize="11"
+            fontSize="12"
             fill={CHART.axis}
             fontFamily="var(--font-mono), monospace"
           >
@@ -106,15 +106,16 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
           <g key={arm}>
             <path
               d={path(line)}
+              data-series="rolling-mean"
               fill="none"
               stroke={ARM_COLOR[arm]}
-              strokeWidth="2"
+              strokeWidth="2.5"
               strokeDasharray={arm === "ungrounded" ? "6 4" : undefined}
               strokeLinejoin="round"
             />
             {line.points.map((point, index) =>
               point.value == null ? null : arm === "grounded" ? (
-                <circle key={point.date} cx={x(index)} cy={y(point.value)} r="3" fill={ARM_COLOR[arm]}>
+                <circle key={point.date} cx={x(index)} cy={y(point.value)} r="3" fill={ARM_COLOR[arm]} fillOpacity={0.35}>
                   <title>{`${ARM_LABEL[arm]} ${point.date}: ${pct(point.value)} (n=${point.n})`}</title>
                 </circle>
               ) : (
@@ -125,6 +126,7 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
                   width="6"
                   height="6"
                   fill={ARM_COLOR[arm]}
+                  fillOpacity={0.35}
                 >
                   <title>{`${ARM_LABEL[arm]} ${point.date}: ${pct(point.value)} (n=${point.n})`}</title>
                 </rect>
@@ -133,15 +135,17 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
           </g>
         ))}
       </svg>
-      <p className="mt-3 text-12 leading-relaxed text-muted">
-        One point per session date; a gap is a day with no units for that rate (
+      <p className="mt-3 text-14 leading-relaxed text-muted">
+        <span className="font-medium text-fg">Line = {ROLLING_DAYS}-day average</span> (trailing {ROLLING_DAYS} session days; it
+        starts once {Math.ceil(ROLLING_DAYS / 2)} of them have data). Faint dots are the daily values; hover one for its rate
+        and n. Days with data:{" "}
         {means.map((m, i) => (
           <span key={m.arm}>
-            {i > 0 ? "; " : ""}
-            {ARM_LABEL[m.arm].toLowerCase()} {m.days}/{m.of} days defined
+            {i > 0 ? ", " : ""}
+            {ARM_LABEL[m.arm].toLowerCase()} {m.days}/{m.of}
           </span>
         ))}
-        ). Daily rates are noisy; the forest plot pools all days.
+        . The forest plot pools all days.
       </p>
     </div>
   );

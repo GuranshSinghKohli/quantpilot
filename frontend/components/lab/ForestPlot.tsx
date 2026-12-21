@@ -1,21 +1,22 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
+import { useId, useState } from "react";
 import {
   armRates,
   ciPp,
   count,
+  forestOrder,
   metricLabel,
   modelLabel,
   pct,
   pp,
-  verdict,
   type LabSnapshot,
   type PairedScope,
 } from "@/lib/lab";
-import { Badge } from "@/components/ui/Badge";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/utils";
-import { ArmSwatch, VERDICT_TONE } from "./LabParts";
+import { ArmSwatch, VerdictChip } from "./LabParts";
 import { CHART } from "./palette";
 
 function position(value: number, bound: number): number {
@@ -39,14 +40,18 @@ function EffectMarker({ effect }: { effect: boolean }) {
 
 export function ForestLegend() {
   return (
-    <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 text-12 text-muted" aria-label="Forest plot legend">
+    <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 text-14 text-muted" aria-label="Forest plot legend">
       <li className="flex items-center gap-2">
         <EffectMarker effect />
-        <span className="text-fg">Effect</span>: 95% CI excludes 0
+        <span>
+          <span className="text-fg">Clear effect (95% CI)</span>: the interval does not include 0
+        </span>
       </li>
       <li className="flex items-center gap-2">
         <EffectMarker effect={false} />
-        <span className="text-fg">No clear effect</span>: CI includes 0
+        <span>
+          <span className="text-fg">No clear effect</span>: the interval includes 0
+        </span>
       </li>
       <li className="flex items-center gap-2">
         <svg aria-hidden width="28" height="10" viewBox="0 0 28 10">
@@ -76,15 +81,19 @@ export default function ForestPlot({
   bound: number;
 }) {
   const axis = ticks(bound);
+  const listId = useId();
+  const [showAll, setShowAll] = useState(false);
+  const rows = forestOrder(scope.metrics);
+  const extra = rows.filter((row) => !row.primary).length;
   return (
-    <div data-testid="forest-plot" data-scope={scope.scope}>
-      <div className="hidden grid-cols-[minmax(12rem,16rem)_1fr_minmax(11rem,13rem)] gap-x-6 border-b border-line pb-2 text-12 text-muted md:grid">
+    <div data-testid="forest-plot" data-chart="forest" data-scope={scope.scope}>
+      <div className="hidden grid-cols-[minmax(12rem,16rem)_1fr_minmax(14rem,16rem)] gap-x-6 border-b border-line pb-2 text-14 text-muted md:grid">
         <span>Metric</span>
         <span className="text-center">Grounded minus ungrounded (pp)</span>
         <span className="text-right">Difference · 95% CI</span>
       </div>
-      <ul>
-        {scope.metrics.map((item) => {
+      <ul id={listId}>
+        {rows.map(({ item, primary }) => {
           const defined = item.estimate != null;
           const effect = item.excludes_zero;
           const rates = armRates(snapshot, scope.model, item.metric);
@@ -120,18 +129,22 @@ export default function ForestPlot({
           return (
             <li
               key={item.metric}
+              hidden={!primary && !showAll}
               data-metric={item.metric} data-excludes-zero={effect ? "true" : "false"}
-              className="grid grid-cols-1 gap-x-6 gap-y-2 border-b border-line py-3.5 last:border-b-0 md:grid-cols-[minmax(12rem,16rem)_1fr_minmax(11rem,13rem)] md:items-center"
+              className={cn(
+                "grid grid-cols-1 gap-x-6 gap-y-2 border-b border-line py-4 last:border-b-0 md:grid-cols-[minmax(12rem,16rem)_1fr_minmax(14rem,16rem)] md:items-center",
+                !primary && !showAll && "!hidden"
+              )}
             >
               <div className="min-w-0">
-                <p className="text-14 font-medium text-fg">{metricLabel(item.metric)}</p>
-                <p className="mt-0.5 line-clamp-2 text-12 leading-snug text-muted">{snapshot.definitions[item.metric]}</p>
+                <p className="text-15 font-medium text-fg">{metricLabel(item.metric)}</p>
+                <p className="mt-0.5 line-clamp-2 text-14 leading-snug text-muted">{snapshot.definitions[item.metric]}</p>
               </div>
               <Tooltip as="div" content={tip} side="bottom" wrapperClassName="w-full">
                 <div
                   tabIndex={0}
                   role="img"
-                  aria-label={`${metricLabel(item.metric)}: ${pp(item.estimate)}, 95% CI ${ciPp(item.ci_low, item.ci_high)}, ${effect ? "effect" : "no clear effect"}`}
+                  aria-label={`${metricLabel(item.metric)}: ${pp(item.estimate)}, 95% CI ${ciPp(item.ci_low, item.ci_high)}, ${effect ? "clear effect" : "no clear effect"}`}
                   className="relative h-8 w-full cursor-default rounded-[6px]"
                 >
                   <span aria-hidden className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2" style={{ background: CHART.grid }} />
@@ -174,27 +187,24 @@ export default function ForestPlot({
                   )}
                 </div>
               </Tooltip>
-              <div className="flex items-center justify-between gap-3 md:flex-col md:items-end md:gap-1">
-                <p className="num text-right text-14 text-fg">
-                  {pp(item.estimate)} <span className="text-12 text-muted">{ciPp(item.ci_low, item.ci_high)}</span>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 md:flex-col md:flex-nowrap md:items-end md:gap-1">
+                <p className="num whitespace-nowrap text-14 text-fg md:text-right">
+                  {pp(item.estimate)} <span className="text-14 text-muted">{ciPp(item.ci_low, item.ci_high)}</span>
                 </p>
-                <Badge tone={effect ? VERDICT_TONE[verdict(item).tone] : "neutral"}>
-                  <EffectMarker effect={effect} />
-                  {effect ? "Effect" : "No clear effect"}
-                </Badge>
+                <VerdictChip item={item} align="end" />
               </div>
             </li>
           );
         })}
       </ul>
-      <div className="grid grid-cols-1 gap-x-6 pt-2 md:grid-cols-[minmax(12rem,16rem)_1fr_minmax(11rem,13rem)]">
+      <div className="grid grid-cols-1 gap-x-6 pt-2 md:grid-cols-[minmax(12rem,16rem)_1fr_minmax(14rem,16rem)]">
         <span className="hidden md:block" />
         <div className="relative h-5" aria-hidden>
           {axis.map((tick, index) => (
             <span
               key={tick}
               className={cn(
-                "num absolute whitespace-nowrap text-12 text-muted",
+                "num absolute whitespace-nowrap text-tick text-muted",
                 index === 0 ? "" : index === axis.length - 1 ? "-translate-x-full" : "-translate-x-1/2"
               )}
               style={{ left: `${position(tick, bound)}%` }}
@@ -204,6 +214,18 @@ export default function ForestPlot({
           ))}
         </div>
       </div>
+      {extra > 0 && (
+        <button
+          type="button"
+          aria-expanded={showAll}
+          aria-controls={listId}
+          onClick={() => setShowAll((open) => !open)}
+          className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-control border border-line-strong bg-surface px-3.5 text-14 font-medium text-fg shadow-subtle transition-colors duration-fast hover:bg-raised"
+        >
+          <ChevronDown aria-hidden className={cn("h-4 w-4 transition-transform duration-base", showAll && "rotate-180")} />
+          {showAll ? "Show key metrics only" : `Show all metrics (${extra} more)`}
+        </button>
+      )}
     </div>
   );
 }

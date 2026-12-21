@@ -31,7 +31,7 @@ export function SectionHeader({
             </a>
           )}
         </h2>
-        {description && <div className="mt-1.5 text-14 leading-relaxed text-muted">{description}</div>}
+        {description && <div className="mt-1.5 text-16 leading-relaxed text-muted">{description}</div>}
       </div>
       {aside && <div className="flex flex-wrap items-center gap-3">{aside}</div>}
     </div>

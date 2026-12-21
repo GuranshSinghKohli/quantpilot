@@ -1,5 +1,6 @@
-import type { Arm, Verdict } from "@/lib/lab";
+import { verdict, verdictDetail, type Arm, type PairedMetric, type Verdict } from "@/lib/lab";
 import { Badge, type Tone } from "@/components/ui/Badge";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { ARM_COLOR, ARM_LABEL, ARMS } from "./palette";
 
 /** Arm marker: circle for grounded, square for ungrounded, so colour is never the only cue. */
@@ -17,7 +18,7 @@ export function ArmSwatch({ arm, size = 10 }: { arm: Arm; size?: number }) {
 
 export function ArmLegend({ dashed = false }: { dashed?: boolean }) {
   return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-12 text-muted" aria-label="Arms">
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-14 text-muted" aria-label="Arms">
       {ARMS.map((arm) => (
         <li key={arm} className="flex items-center gap-2">
           {dashed ? (
@@ -54,10 +55,16 @@ export const VERDICT_TONE: Record<Verdict["tone"], Tone> = {
   changed: "neutral",
 };
 
-export function VerdictChip({ verdict }: { verdict: Verdict }) {
+/** Plain-language chip; hover or focus shows the exact difference and CI. */
+export function VerdictChip({ item, align = "center" }: { item: PairedMetric | undefined; align?: "start" | "center" | "end" }) {
+  const v: Verdict = verdict(item);
   return (
-    <Badge tone={VERDICT_TONE[verdict.tone]} dot>
-      {verdict.text}
-    </Badge>
+    <Tooltip content={verdictDetail(item)} align={align}>
+      <button type="button" data-testid="verdict-chip" className="cursor-default rounded-pill">
+        <Badge tone={VERDICT_TONE[v.tone]} dot>
+          {v.text}
+        </Badge>
+      </button>
+    </Tooltip>
   );
 }

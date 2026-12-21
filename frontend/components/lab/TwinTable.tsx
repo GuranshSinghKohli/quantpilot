@@ -75,7 +75,7 @@ export default function TwinTable({ snapshot }: { snapshot: LabSnapshot }) {
                       type="button"
                       onClick={() => toggle(column)}
                       className={cn(
-                        "inline-flex min-h-8 items-center gap-1 rounded-[6px] px-1.5 text-12 transition-colors duration-fast hover:text-fg",
+                        "inline-flex min-h-8 items-center gap-1 rounded-[6px] px-1.5 text-14 transition-colors duration-fast hover:text-fg",
                         column.numeric && "flex-row-reverse text-right",
                         active ? "text-fg" : "text-muted"
                       )}
@@ -96,33 +96,33 @@ export default function TwinTable({ snapshot }: { snapshot: LabSnapshot }) {
               const value = pnl.get(twin.name) ?? null;
               return (
                 <tr key={twin.name} className="border-b border-line last:border-b-0 hover:bg-raised/60">
-                  <th scope="row" className="whitespace-nowrap px-3.5 py-2 font-mono text-12 font-normal text-fg">
+                  <th scope="row" className="whitespace-nowrap px-3.5 py-2 font-mono text-14 font-normal text-fg">
                     {twin.name}
                   </th>
-                  <td className="whitespace-nowrap px-3.5 py-2 text-12 text-fg">{modelLabel(twin.model)}</td>
-                  <td className="whitespace-nowrap px-3.5 py-2 text-12 text-fg">{twin.style.replace("_", " ")}</td>
-                  <td className="whitespace-nowrap px-3.5 py-2 text-12">
+                  <td className="whitespace-nowrap px-3.5 py-2 text-14 text-fg">{modelLabel(twin.model)}</td>
+                  <td className="whitespace-nowrap px-3.5 py-2 text-14 text-fg">{twin.style.replace("_", " ")}</td>
+                  <td className="whitespace-nowrap px-3.5 py-2 text-14">
                     <span className="inline-flex items-center gap-2 text-fg">
                       <ArmSwatch arm={twin.arm} size={8} />
                       {ARM_LABEL[twin.arm]}
                     </span>
                   </td>
-                  <td className="num px-3.5 py-2 text-right text-12 text-fg">{count(twin.units)}</td>
-                  <td className="num px-3.5 py-2 text-right text-12 text-fg">{count(twin.action_units)}</td>
+                  <td className="num px-3.5 py-2 text-right text-14 text-fg">{count(twin.units)}</td>
+                  <td className="num px-3.5 py-2 text-right text-14 text-fg">{count(twin.action_units)}</td>
                   {RATE_COLUMNS.map((metric) => (
-                    <td key={metric} className="num px-3.5 py-2 text-right text-12 text-fg">
+                    <td key={metric} className="num px-3.5 py-2 text-right text-14 text-fg">
                       {pct(twin.rates[metric])}
                     </td>
                   ))}
-                  <td className="num px-3.5 py-2 text-right text-12 text-fg">{count(twin.infra)}</td>
-                  <td className="num px-3.5 py-2 text-right text-12 text-muted">{signedUsd(value)}</td>
+                  <td className="num px-3.5 py-2 text-right text-14 text-fg">{count(twin.infra)}</td>
+                  <td className="num px-3.5 py-2 text-right text-14 text-muted">{signedUsd(value)}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-12 leading-relaxed text-muted">{snapshot.pnl.note}</p>
+      <p className="mt-3 text-14 leading-relaxed text-muted">{snapshot.pnl.note}</p>
     </div>
   );
 }

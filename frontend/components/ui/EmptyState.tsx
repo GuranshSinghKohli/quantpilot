@@ -35,7 +35,7 @@ export function EmptyState({
         </span>
       )}
       <h2 className="text-20 font-semibold text-fg">{title}</h2>
-      {description && <div className="mt-2 max-w-[60ch] text-14 leading-relaxed text-muted">{description}</div>}
+      {description && <div className="mt-2 max-w-[60ch] text-16 leading-relaxed text-muted">{description}</div>}
       {children && <div className="mt-5 space-y-4">{children}</div>}
     </div>
   );

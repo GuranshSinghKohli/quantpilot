@@ -21,11 +21,11 @@ export function CodeBlock({ code, label = "Commands", className }: { code: strin
   return (
     <div className={cn("overflow-hidden rounded-control border border-line bg-bg", className)}>
       <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
-        <span className="text-12 text-muted">{label}</span>
+        <span className="text-14 text-muted">{label}</span>
         <button
           type="button"
           onClick={copy}
-          className="inline-flex min-h-8 items-center gap-1.5 rounded-[8px] px-2 text-12 text-muted transition-colors duration-fast hover:bg-raised hover:text-fg"
+          className="inline-flex min-h-8 items-center gap-1.5 rounded-[8px] px-2 text-14 text-muted transition-colors duration-fast hover:bg-raised hover:text-fg"
         >
           {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-positive" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
           {copied ? "Copied" : "Copy"}

@@ -28,6 +28,7 @@ import {
 import { Badge } from "@/components/ui/Badge";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
+import { Disclosure } from "@/components/ui/Disclosure";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Sparkline } from "@/components/ui/Sparkline";
@@ -58,7 +59,7 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
     `${count(meta.models.length)} models`,
   ];
   return (
-    <header className="space-y-5">
+    <header className="space-y-6">
       <h1 className="max-w-[24ch] text-28 font-semibold text-fg sm:text-40">
         Does knowledge-graph grounding reduce hallucination?
       </h1>
@@ -66,8 +67,16 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
         {headline.cut ? (
           <>
             For {headline.name}, yes: grounding cut hallucinated sells from{" "}
-            <span className="num inline-flex items-center gap-1.5 font-medium"><ArmSwatch arm="ungrounded" />{pct(headline.from)}</span> to{" "}
-            <span className="num inline-flex items-center gap-1.5 font-medium"><ArmSwatch arm="grounded" />{pct(headline.to)}</span> of trades
+            <span className="num inline-flex items-center gap-1.5 font-medium">
+              <ArmSwatch arm="ungrounded" />
+              {pct(headline.from)}
+            </span>{" "}
+            to{" "}
+            <span className="num inline-flex items-center gap-1.5 font-medium">
+              <ArmSwatch arm="grounded" />
+              {pct(headline.to)}
+            </span>{" "}
+            of trades
             {headline.relative != null && <>, about {pct(Math.abs(headline.relative), 0)} fewer</>}.
           </>
         ) : (
@@ -77,7 +86,7 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
           </>
         )}
       </p>
-      <p className="max-w-[80ch] text-14 leading-relaxed text-muted">
+      <p className="max-w-[80ch] text-16 leading-relaxed text-muted">
         Paired difference <span className="num text-fg">{pp(headline.diff?.estimate)}</span>, 95% CI{" "}
         <span className="num text-fg">{ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)}</span>.{" "}
         {others.map((f) => `${f.text}.`).join(" ")}
@@ -86,7 +95,9 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
         {facts.map((fact) => (
           <span key={fact} className="num flex items-center gap-3">
             {fact}
-            <span aria-hidden className="text-muted">·</span>
+            <span aria-hidden className="text-muted">
+              ·
+            </span>
           </span>
         ))}
         <Tooltip content={cost.note} side="bottom" align="end">
@@ -99,7 +110,7 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
           </button>
         </Tooltip>
       </div>
-      <p className="num text-12 text-muted">
+      <p className="num text-14 text-muted">
         {meta.experiment_id} · {meta.session_dates.first} → {meta.session_dates.last} · {count(meta.units)} attempt-1
         units · {count(meta.excluded.infra)} infra cycles excluded
       </p>
@@ -110,7 +121,7 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
 function Tiles({ snapshot }: { snapshot: LabSnapshot }) {
   const model = headlineModel(snapshot);
   return (
-    <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid gap-4 md:grid-cols-3" data-chart="kpi-sparklines">
       {TILE_METRICS.map((metric) => {
         const grounded = armEntry(snapshot, model, "grounded");
         const ungrounded = armEntry(snapshot, model, "ungrounded");
@@ -142,7 +153,7 @@ function Tiles({ snapshot }: { snapshot: LabSnapshot }) {
               value: pp(diff?.estimate),
               ci: ciPp(diff?.ci_low ?? null, diff?.ci_high ?? null),
               tone: DELTA_TONE[v.tone],
-              verdict: <VerdictChip verdict={v} />,
+              verdict: <VerdictChip item={diff} />,
             }}
             sparkline={
               g && u ? (
@@ -177,7 +188,8 @@ export default function LabDashboard({
   notice?: string | null;
 }) {
   const { meta } = snapshot;
-  const [forestModel, setForestModel] = useState<string>(ALL);
+  const headModel = headlineModel(snapshot);
+  const [forestModel, setForestModel] = useState<string>(headModel);
   const [trendModel, setTrendModel] = useState<string>(ALL);
   const [trendMetric, setTrendMetric] = useState<string>(snapshot.daily.metrics[0]);
   const bound = useMemo(() => forestBound(snapshot.paired), [snapshot.paired]);
@@ -190,13 +202,12 @@ export default function LabDashboard({
     ...meta.models.map((m) => ({ value: m, label: modelLabel(m) })),
   ];
   const ciLevel = `${Math.round(meta.bootstrap.ci_level * 100)}%`;
-  const headModel = headlineModel(snapshot);
   const before = pairedMetric(snapshot.audit.paired, headModel, snapshot.audit.before);
   const after = pairedMetric(snapshot.audit.paired, headModel, snapshot.audit.after);
   const styles = new Set(snapshot.per_twin.map((twin) => twin.style)).size;
 
   return (
-    <div className="space-y-14" data-testid="lab-dashboard" data-source={source}>
+    <div className="space-y-16" data-testid="lab-dashboard" data-source={source}>
       <Hero snapshot={snapshot} />
 
       {notice && (
@@ -205,151 +216,178 @@ export default function LabDashboard({
         </Callout>
       )}
 
-      <div className="space-y-14">
+      <div>
         <SectionNav />
-
-        <section id="results" className="space-y-5">
-          <SectionHeader
-            anchor="results"
-            title="Results"
-            description={
-              <>
-                {modelLabel(headModel)}, grounded vs ungrounded. Rates are attempt-1 percentages; differences are
-                percentage points (pp) with a {ciLevel} paired block-bootstrap CI over {forest.days} session days.
-              </>
-            }
-            aside={<ArmLegend dashed />}
-          />
-          <Tiles snapshot={snapshot} />
-        </section>
-
-        <section id="forest" className="space-y-5">
-          <SectionHeader
-            anchor="forest"
-            title="Every paired difference"
-            description="Grounded minus ungrounded for the same model, style and risk on the same session day, pooled over the window. Hover or focus a row for the arm rates and n."
-            aside={<SegmentedControl label="Forest plot model" options={modelOptions} value={forestModel} onChange={setForestModel} />}
-          />
-          <Card>
-            <ForestLegend />
-            <div className="mt-5">
-              <ForestPlot snapshot={snapshot} scope={forest} bound={bound} />
-            </div>
-            <p className="mt-4 text-12 leading-relaxed text-muted">
-              Intervals: {meta.bootstrap.method}, {count(meta.bootstrap.resamples)} resamples, seed {meta.bootstrap.seed}. The axis
-              stays the same across model views.
-            </p>
-          </Card>
-        </section>
-
-        <section id="daily" className="space-y-5">
-          <SectionHeader
-            anchor="daily"
-            title="Daily trend"
-            description={`${metricLabel(trendMetric)} per session day (${modelLabel(trendModel === ALL ? null : trendModel)}). Rate = ${snapshot.definitions[trendMetric] ?? trendMetric}.`}
-          />
-          <Card>
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <SegmentedControl
-                label="Daily metric"
-                options={snapshot.daily.metrics.map((m) => ({ value: m, label: metricLabel(m) }))}
-                value={trendMetric}
-                onChange={setTrendMetric}
-              />
-              <SegmentedControl label="Daily model" options={modelOptions} value={trendModel} onChange={setTrendModel} />
-            </div>
-            <div className="mb-3">
-              <ArmLegend dashed />
-            </div>
-            <TrendChart series={trend} metric={trendMetric} />
-          </Card>
-        </section>
-
-        <section id="outcomes" className="space-y-5">
-          <SectionHeader
-            anchor="outcomes"
-            title="Cycle outcomes by model"
-            description="Every replay cycle, counted once. Infrastructure losses (timeouts, rate limits, provider errors) are left out of every rate; a format error is unusable model output on attempt 1."
-          />
-          <Card>
-            <OutcomeBars outcomes={snapshot.outcomes} />
-          </Card>
-        </section>
-
-        <section id="audit" className="space-y-5">
-          <SectionHeader
-            anchor="audit"
-            title="Self-audit: a validity gap that was not real"
-            description={
-              <>
-                <span className="block">
-                  Before: each arm was scored by its own validator, which put {modelLabel(headModel)}&apos;s validity
-                  gap at <span className="num text-fg">{pp(before?.estimate)}</span> ({verdict(before).text.toLowerCase()}).
-                </span>
-                <span className="block">
-                  After: on the checks both arms share, the gap is <span className="num text-fg">{pp(after?.estimate)}</span>{" "}
-                  ({verdict(after).text.toLowerCase()}).
-                </span>
-              </>
-            }
-          />
-          <Card>
-            <AuditPanel snapshot={snapshot} />
-          </Card>
-        </section>
-
-        <section id="method" className="space-y-5">
-          <SectionHeader
-            anchor="method"
-            title="How the twin test works"
-            description={`Each grounded agent has an ungrounded twin that differs only in grounding. Intervals: ${meta.bootstrap.method}, ${count(meta.bootstrap.resamples)} resamples, seed ${meta.bootstrap.seed}; a CI needs at least ${meta.bootstrap.min_ci_days} days.`}
-          />
-          <Card>
-            <TwinTestDiagram
-              twins={snapshot.per_twin.length}
-              models={meta.models.length}
-              styles={styles}
-              days={meta.session_dates.count}
-              ciLevel={ciLevel}
+        <div className="mt-10 space-y-20 lg:space-y-28">
+          <section id="results" className="space-y-6">
+            <SectionHeader
+              anchor="results"
+              title="Results"
+              description={
+                <>
+                  {modelLabel(headModel)}, grounded vs ungrounded. Rates are attempt-1 percentages; differences are
+                  percentage points (pp) with a {ciLevel} paired block-bootstrap CI over {forest.days} session days.
+                </>
+              }
+              aside={<ArmLegend dashed />}
             />
-          </Card>
-          <div className="space-y-3 pt-2">
-            <h3 className="text-16 font-semibold text-fg">All {snapshot.per_twin.length} twins</h3>
-            <TwinTable snapshot={snapshot} />
-          </div>
-        </section>
+            <Tiles snapshot={snapshot} />
+          </section>
 
-        <section id="caveats" className="space-y-4">
-          <details className="group rounded-card border border-line bg-surface shadow-subtle">
-            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-5 sm:px-6 [&::-webkit-details-marker]:hidden">
-              <span className="flex items-center gap-3 text-20 font-semibold text-fg">
-                Caveats <Badge>{snapshot.caveats.length}</Badge>
-              </span>
-              <ChevronDown aria-hidden className="h-5 w-5 text-muted transition-transform duration-base group-open:rotate-180" />
-            </summary>
-            <ul className="grid gap-x-8 gap-y-3 border-t border-line px-5 py-5 text-14 leading-relaxed text-fg sm:px-6 lg:grid-cols-2">
-              {snapshot.caveats.map((caveat) => (
-                <li key={caveat} className="max-w-[70ch]">
-                  {caveat}
-                </li>
-              ))}
-            </ul>
-          </details>
-          <p className="text-14 text-muted">
-            Method, full results and limitations:{" "}
-            <a
-              href={EVAL_RESULTS_URL}
-              className="inline-flex items-center gap-1 rounded-[4px] text-brand underline decoration-brand/40 underline-offset-4 hover:decoration-brand"
+          <section id="forest" className="space-y-6">
+            <SectionHeader
+              anchor="forest"
+              title="Paired differences"
+              description="Grounded minus ungrounded for the same model, style and risk on the same session day, pooled over the window. Four key metrics first; hover or focus a row for the arm rates and n."
+              aside={
+                <SegmentedControl
+                  label="Forest plot model"
+                  options={modelOptions}
+                  value={forestModel}
+                  onChange={setForestModel}
+                />
+              }
+            />
+            <Card>
+              <ForestLegend />
+              <div className="mt-5">
+                <ForestPlot snapshot={snapshot} scope={forest} bound={bound} />
+              </div>
+              <p className="mt-5 text-14 leading-relaxed text-muted">
+                Intervals: {meta.bootstrap.method}, {count(meta.bootstrap.resamples)} resamples, seed{" "}
+                {meta.bootstrap.seed}. The axis stays the same across model views.
+              </p>
+            </Card>
+          </section>
+
+          <section id="daily" className="space-y-6">
+            <SectionHeader
+              anchor="daily"
+              title="Daily trend"
+              description={`${metricLabel(trendMetric)} per session day (${modelLabel(trendModel === ALL ? null : trendModel)}). Rate = ${snapshot.definitions[trendMetric] ?? trendMetric}.`}
+            />
+            <Card>
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <SegmentedControl
+                  label="Daily metric"
+                  options={snapshot.daily.metrics.map((m) => ({ value: m, label: metricLabel(m) }))}
+                  value={trendMetric}
+                  onChange={setTrendMetric}
+                />
+                <SegmentedControl
+                  label="Daily model"
+                  options={modelOptions}
+                  value={trendModel}
+                  onChange={setTrendModel}
+                />
+              </div>
+              <div className="mb-3">
+                <ArmLegend dashed />
+              </div>
+              <TrendChart series={trend} metric={trendMetric} />
+            </Card>
+          </section>
+
+          <section id="outcomes" className="space-y-6">
+            <SectionHeader
+              anchor="outcomes"
+              title="Cycle outcomes by model"
+              description="Every replay cycle, counted once. Infrastructure losses (timeouts, rate limits, provider errors) are left out of every rate; a format error is unusable model output on attempt 1."
+            />
+            <Disclosure
+              title="Outcome bars by model and arm"
+              hint={`${count(meta.cycles)} cycles: usable output, format errors and infrastructure losses`}
+              data-testid="outcomes-disclosure"
             >
-              docs/EVAL_RESULTS.md
-              <ExternalLink aria-hidden className="h-3.5 w-3.5" />
-            </a>
-            . Paper trading on a T+1 replay; not financial advice.
-          </p>
-        </section>
+              <OutcomeBars outcomes={snapshot.outcomes} />
+            </Disclosure>
+          </section>
+
+          <section id="audit" className="space-y-6">
+            <SectionHeader
+              anchor="audit"
+              title="Self-audit: a validity gap that was not real"
+              description={
+                <>
+                  <span className="block">
+                    Before: each arm was scored by its own validator, which put {modelLabel(headModel)}&apos;s validity
+                    gap at <span className="num text-fg">{pp(before?.estimate)}</span> ({verdict(before).phrase}).
+                  </span>
+                  <span className="block">
+                    After: on the checks both arms share, the gap is{" "}
+                    <span className="num text-fg">{pp(after?.estimate)}</span> ({verdict(after).phrase}).
+                  </span>
+                </>
+              }
+            />
+            <Card>
+              <AuditPanel snapshot={snapshot} />
+            </Card>
+          </section>
+
+          <section id="method" className="space-y-6">
+            <SectionHeader
+              anchor="method"
+              title="How the twin test works"
+              description={`Each grounded agent has an ungrounded twin that differs only in grounding. Intervals: ${meta.bootstrap.method}, ${count(meta.bootstrap.resamples)} resamples, seed ${meta.bootstrap.seed}; a CI needs at least ${meta.bootstrap.min_ci_days} days.`}
+            />
+            <Disclosure
+              title="Twin-test diagram"
+              hint="One twin pair, from the shared replay to the paired difference"
+              data-testid="method-disclosure"
+            >
+              <TwinTestDiagram
+                twins={snapshot.per_twin.length}
+                models={meta.models.length}
+                styles={styles}
+                days={meta.session_dates.count}
+                ciLevel={ciLevel}
+              />
+            </Disclosure>
+            <Disclosure
+              title={`All ${snapshot.per_twin.length} twins`}
+              hint="Units, rates, infrastructure losses and descriptive P&L per twin; sortable"
+              data-testid="twins-disclosure"
+            >
+              <TwinTable snapshot={snapshot} />
+            </Disclosure>
+          </section>
+
+          <section id="caveats" className="space-y-4">
+            <details className="group rounded-card border border-line bg-surface shadow-subtle">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-5 sm:px-6 [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-3 text-20 font-semibold text-fg">
+                  Caveats <Badge>{snapshot.caveats.length}</Badge>
+                </span>
+                <ChevronDown
+                  aria-hidden
+                  className="h-5 w-5 text-muted transition-transform duration-base group-open:rotate-180"
+                />
+              </summary>
+              <ul className="grid gap-x-8 gap-y-3 border-t border-line px-5 py-5 text-16 leading-relaxed text-fg sm:px-6 lg:grid-cols-2">
+                {snapshot.caveats.map((caveat) => (
+                  <li key={caveat} className="max-w-[70ch]">
+                    {caveat}
+                  </li>
+                ))}
+              </ul>
+            </details>
+            <p className="text-14 text-muted">
+              Method, full results and limitations:{" "}
+              <a
+                href={EVAL_RESULTS_URL}
+                className="inline-flex items-center gap-1 rounded-[4px] text-brand underline decoration-brand/40 underline-offset-4 hover:decoration-brand"
+              >
+                docs/EVAL_RESULTS.md
+                <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+              </a>
+              . Paper trading on a T+1 replay; not financial advice.
+            </p>
+          </section>
+        </div>
       </div>
 
-      <footer className="num flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-5 text-12 text-muted">
+      <footer className="num flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-5 text-14 text-muted">
         <span>source {source === "api" ? "GET /api/league/lab/…/snapshot" : "static snapshot"}</span>
         <span>schema {snapshot.schema}</span>
         <span>generated {meta.generated_at}</span>

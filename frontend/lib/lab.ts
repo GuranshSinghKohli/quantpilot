@@ -145,6 +145,9 @@ export const EVAL_RESULTS_URL =
 /** Model the headline and tiles describe; falls back to the first model in the snapshot. */
 export const HEADLINE_MODEL = "openai/gpt-4o-mini";
 export const TILE_METRICS = ["action_state_hallucination", "hold_rate", "action_validity"] as const;
+/** Forest plot rows shown before "Show all metrics", in this order. */
+export const FOREST_PRIMARY = ["action_state_hallucination", "hold_rate", "action_validity", "validity"] as const;
+export const ROLLING_DAYS = 5;
 
 export const METRIC_LABELS: Record<string, string> = {
   validity: "Validity (shared rules)",
@@ -259,20 +262,32 @@ export function denominatorLabel(metric: string, entry: ArmEntry | undefined): s
 
 export interface Verdict {
   tone: "better" | "worse" | "unclear" | "changed";
+  /** Chip text: "Clear effect (95% CI)" or "No clear effect". */
   text: string;
+  /** The same verdict inside a sentence, with the direction when there is one. */
+  phrase: string;
 }
 
 /** Plain words for a paired difference: an interval that includes 0 is "no clear effect". */
 export function verdict(item: PairedMetric | undefined): Verdict {
-  if (!item || item.estimate == null) return { tone: "unclear", text: "not defined" };
-  if (!item.excludes_zero) return { tone: "unclear", text: "CI includes 0: no clear effect" };
+  if (!item || item.estimate == null) return { tone: "unclear", text: "not defined", phrase: "not defined" };
+  if (!item.excludes_zero) return { tone: "unclear", text: "No clear effect", phrase: "no clear effect" };
   if (!(item.metric in METRIC_LABELS) || item.metric === "hold_rate") {
-    return { tone: "changed", text: "CI excludes 0" };
+    return { tone: "changed", text: "Clear effect (95% CI)", phrase: "a clear effect" };
   }
   const better = lowerIsBetter(item.metric) ? item.estimate < 0 : item.estimate > 0;
   return better
-    ? { tone: "better", text: "CI excludes 0: grounding better" }
-    : { tone: "worse", text: "CI excludes 0: grounding worse" };
+    ? { tone: "better", text: "Clear effect (95% CI)", phrase: "a clear effect: grounding better" }
+    : { tone: "worse", text: "Clear effect (95% CI)", phrase: "a clear effect: grounding worse" };
+}
+
+/** Exact numbers behind a verdict chip, for its tooltip. */
+export function verdictDetail(item: PairedMetric | undefined): string {
+  if (!item || item.estimate == null) return "Not defined: no paired days with data.";
+  const ci = `${pp(item.estimate, 2)}, 95% CI ${ciPp(item.ci_low, item.ci_high, 2)}`;
+  return item.excludes_zero
+    ? `Grounded minus ungrounded ${ci}. The interval does not include 0.`
+    : `Grounded minus ungrounded ${ci}. The interval includes 0.`;
 }
 
 /** Symmetric axis bound (fraction) covering every interval in the given scopes, rounded up to a step. */
@@ -448,4 +463,25 @@ export function labSource(raw: string | undefined): LabSource {
 
 export function labApiUrl(base: string, experiment: string = LAB_EXPERIMENT): string {
   return `${base.replace(/\/$/, "")}/api/league/lab/${encodeURIComponent(experiment)}/snapshot`;
+}
+
+/** Forest rows: the primary metrics first in FOREST_PRIMARY order, then the rest in snapshot order. */
+export function forestOrder<T extends { metric: string }>(items: T[]): { item: T; primary: boolean }[] {
+  const primary: readonly string[] = FOREST_PRIMARY;
+  const first = primary.flatMap((metric) => items.filter((item) => item.metric === metric));
+  const rest = items.filter((item) => !primary.includes(item.metric));
+  return [...first.map((item) => ({ item, primary: true })), ...rest.map((item) => ({ item, primary: false }))];
+}
+
+/**
+ * Trailing mean over the last `window` session days. Days without data are skipped; a point is
+ * defined once at least half the window (rounded up) has data.
+ */
+export function rollingMean(values: (number | null)[], window = ROLLING_DAYS): (number | null)[] {
+  if (!Number.isInteger(window) || window < 1) throw new Error("window must be a positive integer");
+  const need = Math.ceil(window / 2);
+  return values.map((_, index) => {
+    const slice = values.slice(Math.max(0, index - window + 1), index + 1).filter((v): v is number => v != null);
+    return slice.length >= need ? slice.reduce((sum, v) => sum + v, 0) / slice.length : null;
+  });
 }

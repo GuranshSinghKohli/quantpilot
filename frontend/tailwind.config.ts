@@ -70,8 +70,9 @@ const config: Config = {
         serif: ["var(--font-sans)", "Inter", "system-ui", "sans-serif"],
       },
       fontSize: {
-        "12": ["0.75rem", { lineHeight: "1rem" }],
+        tick: ["0.75rem", { lineHeight: "1rem" }],
         "14": ["0.875rem", { lineHeight: "1.25rem" }],
+        "15": ["0.9375rem", { lineHeight: "1.5rem" }],
         "16": ["1rem", { lineHeight: "1.5rem" }],
         "20": ["1.25rem", { lineHeight: "1.75rem", letterSpacing: "-0.01em" }],
         "28": ["1.75rem", { lineHeight: "2.125rem", letterSpacing: "-0.02em" }],
