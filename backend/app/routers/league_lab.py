@@ -13,8 +13,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.league.arena_day import require_experiment_id
 from app.league.config import LeagueSettings
+from app.league.experiment import require_experiment_id
 from app.league.lab_metrics import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, VIEW, view_exists, view_is_current
 from app.league.lab_snapshot import (
     SnapshotCache,
