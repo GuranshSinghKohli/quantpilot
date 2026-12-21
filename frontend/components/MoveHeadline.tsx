@@ -1,10 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import CompanyMark from "@/components/hud/CompanyMark";
 import MoveFigure from "@/components/hud/MoveFigure";
 import QuoteStats from "@/components/hud/QuoteStats";
-import FieldBackground from "@/components/motion/FieldBackground";
 import { cn } from "@/lib/utils";
 import { Stamp } from "@/components/hud/primitives";
 import type { StockData } from "@/types";
@@ -51,15 +49,6 @@ const TRIGGER_WORDS: Record<string, string> = {
 function formatMove(pct: number): string {
   const sign = pct < 0 ? "\u2212" : "+";
   return `${sign}${Math.abs(pct).toFixed(2)}%`;
-}
-
-function Corner({ className }: { className: string }) {
-  return (
-    <span
-      className={cn("pointer-events-none absolute h-3 w-3 border-caution", className)}
-      aria-hidden
-    />
-  );
 }
 
 export default function MoveHeadline({
@@ -112,21 +101,7 @@ export default function MoveHeadline({
       className="px-3 pt-3 sm:px-4"
       data-enter
     >
-      <div className="relative overflow-hidden border border-caution/30 bg-hud-deep/30 shadow-neon cyber-chamfer">
-        <FieldBackground busy={busy} />
-        <Corner className="left-2 top-2 border-l border-t" />
-        <Corner className="right-2 top-2 border-r border-t" />
-        <Corner className="bottom-2 left-2 border-b border-l" />
-        <Corner className="bottom-2 right-2 border-b border-r" />
-
-        {ticker && (
-          <CompanyMark
-            ticker={ticker}
-            size="watermark"
-            className="pointer-events-none absolute -right-4 top-1/2 -translate-y-1/2 opacity-10 sm:right-8"
-          />
-        )}
-
+      <div className="relative overflow-hidden rounded-card border border-line bg-surface">
         <div className="relative z-10 flex flex-col gap-4 p-4 lg:flex-row lg:items-start lg:justify-between lg:gap-8 lg:p-5">
           <div className="min-w-0 lg:w-[42%]">
             <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -143,7 +118,7 @@ export default function MoveHeadline({
                 "osd-figure min-w-0 text-[clamp(1.75rem,5vw,3.25rem)]",
                 hasMove && (movePct as number) < 0
                   ? "text-down"
-                  : "cyber-glitch text-caution",
+                  : "text-caution",
                 busy && "opacity-40"
               )}
             >
@@ -159,12 +134,12 @@ export default function MoveHeadline({
             </h2>
 
             {hasMove && (
-              <p className="mt-2 font-mono text-sm uppercase tracking-osd text-readout">
+              <p className="mt-2 font-mono text-sm text-readout">
                 {period}
               </p>
             )}
 
-            <p className="mt-4 max-w-2xl text-sm leading-relaxed tracking-wide text-osd sm:text-base">
+            <p className="mt-4 max-w-2xl text-sm leading-relaxed text-osd sm:text-base">
               {brief}
             </p>
           </div>

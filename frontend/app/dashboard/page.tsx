@@ -164,7 +164,7 @@ function DashboardBody({
               <li key={update.ticker} className="border border-hud p-3">
                 <Link
                   href={`/companies/${update.ticker}`}
-                  className="font-display text-lg font-bold uppercase text-caution"
+                  className="text-lg font-bold text-caution"
                 >
                   {update.ticker}
                 </Link>
@@ -226,7 +226,7 @@ function InvestigationRows({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <Link
               href={`/investigations/${row.id}`}
-              className="font-display text-lg font-bold uppercase text-caution"
+              className="text-lg font-bold text-caution"
             >
               {row.ticker}
             </Link>

@@ -12,7 +12,7 @@ export default function WorkflowRail({
 }) {
   return (
     <section aria-label="Investigation workflow" className="bk p-4">
-      <h2 className="font-display text-sm font-bold uppercase tracking-wide text-osd">
+      <h2 className="text-sm font-bold text-osd">
         Workflow
       </h2>
       {currentTask && (

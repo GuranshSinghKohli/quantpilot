@@ -1,11 +1,19 @@
 import type { Metadata } from "next";
-import ResearchDesk from "@/components/research/ResearchDesk";
+import Overview from "@/components/overview/Overview";
+import AppShell, { SourceChip } from "@/components/shell/AppShell";
+import { loadStaticSnapshot } from "@/lib/labFile";
 
 export const metadata: Metadata = {
-  title: "QuantPilot research",
-  description: "Evidence-backed market and technology research. Findings keep their verification status and source URLs.",
+  title: "QuantPilot: research agents and a knowledge-graph grounding eval",
+  description:
+    "Source-backed LangGraph research agents, and a paired experiment testing whether knowledge-graph grounding reduces LLM agent hallucination.",
 };
 
 export default function Page() {
-  return <ResearchDesk />;
+  const snapshot = loadStaticSnapshot();
+  return (
+    <AppShell title="Overview" source={<SourceChip state="static" label={`Static snapshot · ${snapshot.meta.experiment_id}`} />}>
+      <Overview snapshot={snapshot} />
+    </AppShell>
+  );
 }

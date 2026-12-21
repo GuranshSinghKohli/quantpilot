@@ -73,7 +73,7 @@ export default function AgentWorkflow({
           <li
             key={step.id}
             className={cn(
-              "flex items-center gap-2 text-[0.6875rem] uppercase tracking-osd",
+              "flex items-center gap-2 text-[0.6875rem]",
               step.status === "complete" && "text-osd/70",
               step.status === "running" && "text-caution",
               step.status === "waiting" && "text-readout"

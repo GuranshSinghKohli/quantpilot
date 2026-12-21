@@ -20,7 +20,7 @@ export default function ResearchExtrasPanel({
     <div className="grid gap-4 md:grid-cols-3">
       {earnings && (
         <section className="card-surface p-5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-readout">
+          <h3 className="text-xs font-semibold text-readout">
             Earnings
           </h3>
           <p className="mt-2 text-sm leading-relaxed text-readout">
@@ -54,7 +54,7 @@ export default function ResearchExtrasPanel({
 
       {macro && (
         <section className="card-surface p-5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-readout">
+          <h3 className="text-xs font-semibold text-readout">
             Macro
           </h3>
           <p className="mt-2 text-sm leading-relaxed text-readout">
@@ -80,7 +80,7 @@ export default function ResearchExtrasPanel({
 
       {verification && (
         <section className="card-surface p-5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-readout">
+          <h3 className="text-xs font-semibold text-readout">
             Verification
           </h3>
           <p className="mt-2 text-sm text-readout">

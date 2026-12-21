@@ -10,7 +10,7 @@ export default function ProjectStack() {
   return (
     <Bracketed as="section" aria-label="Project stack" className="p-3 sm:p-4">
       <ColumnHeader brief="in repo">Stack</ColumnHeader>
-      <p className="font-mono text-xs uppercase tracking-osd text-caution">
+      <p className="font-mono text-xs text-caution">
         {PROJECT_LINE}
       </p>
       <p className="mt-2 font-mono text-sm leading-relaxed text-osd">
@@ -21,7 +21,7 @@ export default function ProjectStack() {
         technologies — not a black-box summary.
       </p>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <StackList title="Shipped in this repo" rows={CURRENT_STACK} />
         <StackList title="Spec next — not shipped" rows={TARGET_STACK} quiet />
       </div>
@@ -53,7 +53,7 @@ function StackList({
             >
               {row.layer}
             </dt>
-            <dd className="text-osd">{row.tech}</dd>
+            <dd className="min-w-0 text-osd [overflow-wrap:anywhere]">{row.tech}</dd>
           </div>
         ))}
       </dl>

@@ -52,7 +52,7 @@ export default function LoadingPipeline({
               className="h-1.5 w-1.5 shrink-0 animate-rec-blink bg-caution"
               aria-hidden
             />
-            <span className="font-display text-[0.6875rem] font-bold uppercase tracking-osd text-caution">
+            <span className="text-[0.6875rem] font-bold text-caution">
               {currentStep ? currentStep.name : "Preparing research"}
             </span>
           </p>

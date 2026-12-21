@@ -22,7 +22,7 @@ export default function HowItWorks() {
   return (
     <Bracketed as="section" aria-label="How the graph runs" className="p-3 sm:p-4">
       <ColumnHeader>Orchestration</ColumnHeader>
-      <p className="mb-3 font-mono text-xs uppercase tracking-osd text-caution">
+      <p className="mb-3 font-mono text-xs text-caution">
         {WORKFLOW}
       </p>
 
@@ -48,7 +48,7 @@ export default function HowItWorks() {
           </dd>
         </div>
         <div className="flex items-center gap-3">
-          <dt className="shrink-0 border border-down px-2 py-0.5 font-mono text-xs uppercase tracking-osd text-down">
+          <dt className="shrink-0 border border-down px-2 py-0.5 font-mono text-xs text-down">
             Demoted
           </dt>
           <dd className="text-sm leading-relaxed text-readout">

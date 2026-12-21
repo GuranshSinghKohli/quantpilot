@@ -40,7 +40,7 @@ export default function CompanyTimeline({
                     {item.investigation_id && (
                       <Link
                         href={`/investigations/${item.investigation_id}`}
-                        className="font-mono text-sm uppercase tracking-osd text-caution hover:underline"
+                        className="font-mono text-sm text-caution hover:underline"
                       >
                         Open investigation
                       </Link>

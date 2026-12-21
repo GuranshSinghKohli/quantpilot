@@ -810,7 +810,7 @@ Migration 0011 rebuilds the view with three more counts (`grounding1`, `action_u
 
 Paired comparison: grounded minus ungrounded for the same model, style, and risk on the same session date. Each rate is a ratio of summed counts. The CI is a percentile block bootstrap that resamples whole session dates with replacement (all six pairs of a date move together), 10,000 resamples, seed 20261211, 95%. Paired metrics: validity, action_validity, hold_rate, unsupported_claim_rate, action_unsupported_claim_rate, state_hallucination, action_state_hallucination, format_error. P&L differences are printed as descriptive and path-dependent, with no CI. Experiments run before the shown-paths prompt (eval-v1 to eval-v3) carry a returns-leak caveat: the returns block listed every candidate-path ticker, so ungrounded twins saw graph-reached tickers.
 
-Caveats printed with the summary: survivorship bias of the universe; GICS backdating; direct citations and graph paths counted separately; model cutoffs (gpt-4o-mini 2023-10, Mistral Small 2023-10) are vendor statements, not audits; small, cheap models; T+1 replay is not live trading; provider seeds are not a determinism guarantee; Gemma 3 12B was dropped after a decoding runaway on its provider; never downgrade league revision 0008 on dev.
+Caveats printed with the summary: survivorship bias of the universe; GICS backdating; direct citations and graph paths counted separately; model cutoffs (gpt-4o-mini 2023-10, Mistral Small 2023-10) are vendor statements, not audits; small, cheap models; T+1 replay is not live trading; provider seeds are not a determinism guarantee; Gemma 3 12B was dropped after a decoding runaway on its provider; ungrounded twins in eval-v1 to eval-v3 saw returns for graph-reached tickers (returns leak). The same caveats ship in the lab snapshot. An operator note follows them in the summary only, never in the snapshot: never downgrade league revision 0008 on dev.
 
 The rest of this section is the original target design. Return vs SPY, Sharpe, drawdown, the response cache, and the `evaluation_runs` tables are not built.
 
@@ -860,6 +860,17 @@ Results live in a later migration, not in 0001: `league.evaluation_runs` and `le
 Section 11 is the lab. The one-day replay in section 7.2 is the Week 1 check that the simulator holds its invariants on real bars. It is not the lab. It does not call an LLM.
 
 ## 12. API
+
+Built (current): two read-only Eval Lab routes under `/api`, in `backend/app/routers/league_lab.py`. Both need the Postgres league schema at revision 0012 and answer 503 otherwise.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/api/league/lab/experiments` | Experiments in `league.lab_twin_days`: first and last session, session count, cycles |
+| GET | `/api/league/lab/{experiment_id}/snapshot` | The lab snapshot (`lab-snapshot-v1`); 422 bad id, 404 no cycles, 409 mixed prompt versions |
+
+The snapshot is built by `app/league/lab_snapshot.py:build_snapshot`, which `scripts/export_lab_snapshot.py` also calls, so the endpoint and the committed static file `frontend/public/data/lab/eval-v3.json` have one shape. Every rate, paired difference and interval is a `lab_metrics` call. The document holds aggregates only (counts, rates, paired differences with CIs, daily per-arm rates, cycle outcomes, end-of-window equity per twin marked descriptive, caveats); `assert_aggregates_only` refuses a news, price, rationale or ticker key and any string over 300 characters outside the caveats. The API caches a built snapshot per experiment, data version (a hash of the view rows, prompt versions and cycle outcomes), resample count and seed, so the 10,000-resample bootstrap runs once per data change. Cycle outcomes per model and arm: `ok` and `format_error` (an eligible cycle whose attempt 1 had a format reject) sum to the view's `eligible`; `infra`, `no_news` and `no_call` use the view's buckets, with infra split by error. The `/lab` page in the frontend reads the static file by default and the API when `NEXT_PUBLIC_LAB_SOURCE=api`.
+
+The rest of this section is the original target design, not built.
 
 All endpoints under `/api/v1`. Errors: `{ "error": { "code": "STRING", "message": "..." } }`. These routes are Week 4. They are read-only. There is no route that creates an agent, joins a league, places a player order, or approves an order.
 

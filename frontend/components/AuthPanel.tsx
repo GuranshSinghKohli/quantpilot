@@ -102,7 +102,7 @@ export default function AuthPanel({ user, onUserChange }: AuthPanelProps) {
                   setMode(option);
                   setError(null);
                 }}
-                className={`bk bk-snap flex-1 px-2 py-2 font-display text-[0.6875rem] font-bold uppercase tracking-osd transition-colors ${
+                className={`bk bk-snap flex-1 px-2 py-2 text-[0.6875rem] font-semibold transition-colors ${
                   mode === option
                     ? "bk-active text-caution"
                     : "bk-quiet text-readout hover:text-osd"

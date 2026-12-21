@@ -17,7 +17,7 @@ export default function AppFooter({
       <div className="flex flex-col gap-3 px-3 sm:px-4 lg:flex-row lg:items-center lg:justify-between">
         <TapeCounter value={formatted} />
 
-        <p className="order-last max-w-xl font-mono text-xs leading-relaxed tracking-wide text-readout lg:order-none">
+        <p className="order-last max-w-xl font-mono text-xs leading-relaxed text-readout lg:order-none">
           Systems project, not a product launch. Next.js + FastAPI + LangGraph.
           Evidence Ledger: planner → rank → verify → DA. yfinance + EDGAR.
           Not advice.

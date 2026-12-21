@@ -87,6 +87,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Unit and component tests
+        run: npm test
+
       - name: Production build
         env:
           NEXT_PUBLIC_API_URL: http://127.0.0.1:8000

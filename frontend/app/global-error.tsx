@@ -1,5 +1,6 @@
 "use client";
 
+/* Replaces the root layout, so globals.css is not loaded: plain inline styles in the light theme. */
 export default function GlobalError({
   error,
   reset,
@@ -17,39 +18,28 @@ export default function GlobalError({
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          background: "#0a0a0f",
-          color: "#e0e0e0",
-          fontFamily: "JetBrains Mono, ui-monospace, monospace",
+          background: "#FAFAF9",
+          color: "#1C1917",
+          fontFamily: "Inter, system-ui, sans-serif",
         }}
       >
-        <h2
-          style={{
-            fontSize: "2rem",
-            fontWeight: 900,
-            letterSpacing: "0.18em",
-            textTransform: "uppercase",
-            textShadow: "-2px 0 #ff00ff, 2px 0 #00d4ff",
-          }}
-        >
-          Signal lost
-        </h2>
-        <p style={{ color: "#6b7280", marginTop: "0.75rem" }}>{error.message}</p>
+        <h2 style={{ fontSize: "1.75rem", fontWeight: 600, letterSpacing: "-0.02em", margin: 0 }}>Something went wrong</h2>
+        <p style={{ color: "#6B6760", marginTop: "0.75rem" }}>{error.message}</p>
         <button
           type="button"
           onClick={() => reset()}
           style={{
             marginTop: "1.5rem",
-            padding: "0.6rem 1.1rem",
+            padding: "0.6rem 1rem",
             border: 0,
-            background: "#00ff88",
-            color: "#0a0a0f",
-            fontWeight: 700,
-            letterSpacing: "0.16em",
-            textTransform: "uppercase",
+            borderRadius: 10,
+            background: "#3B5BDB",
+            color: "#FFFFFF",
+            fontWeight: 500,
             cursor: "pointer",
           }}
         >
-          Retry uplink
+          Try again
         </button>
       </body>
     </html>

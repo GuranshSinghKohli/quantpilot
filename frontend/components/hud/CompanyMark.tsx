@@ -59,7 +59,7 @@ export default function CompanyMark({
       {failed ? (
         <span
           className={cn(
-            "font-extrabold uppercase text-readout",
+            "font-extrabold text-readout",
             s.text
           )}
         >

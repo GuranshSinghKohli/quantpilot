@@ -9,6 +9,7 @@ import type { ToolsTab } from "@/components/ToolsDock";
 const DEPARTMENTS = [
   { id: "investigate", label: "Investigate", href: "/" },
   { id: "dashboard", label: "Dashboard", href: "/dashboard" },
+  { id: "lab", label: "Eval Lab", href: "/lab" },
   { id: "history", label: "Reports", tab: "history" as ToolsTab },
 ] as const;
 
@@ -41,18 +42,20 @@ export default function AppRail({
                 ? pathname === "/dashboard" ||
                   pathname.startsWith("/investigations/") ||
                   pathname.startsWith("/companies/")
-                : false;
+                : item.id === "lab"
+                  ? pathname === "/lab"
+                  : false;
           const className = cn(
-            "whitespace-nowrap px-3 py-2.5 font-mono text-[0.6875rem] uppercase tracking-osd",
+            "whitespace-nowrap px-3 py-2.5 font-mono text-[0.6875rem]",
             "hover:bg-caution/10 hover:text-caution hover:shadow-neon",
             active ? "text-caution" : "text-readout",
             i > 0 && "border-l border-hud"
           );
 
-          if (item.id === "dashboard") {
+          if (item.id === "dashboard" || item.id === "lab") {
             return (
               <li key={item.id} className="flex">
-                <Link href="/dashboard" className={className}>
+                <Link href={item.href} className={className} aria-current={active ? "page" : undefined}>
                   {item.label}
                 </Link>
               </li>

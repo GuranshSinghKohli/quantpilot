@@ -36,6 +36,8 @@ flowchart LR
     CYC["decision cycle (cycle.py): grounded / ungrounded twins via OpenRouter"]
     RISK["risk engine (sim/risk.py)"] --> FILL["fill simulator (sim/fills.py)"]
     VIEW[("view league.lab_twin_days")] --> LAB["lab_metrics.py + print_lab_summary.py"]
+    LAB --> SNAP["lab_snapshot.py: export script + GET /api/league/lab"]
+    SNAP --> PAGE["Next.js /lab (committed eval-v3.json)"]
   end
 
   MAS --> PUB
@@ -49,7 +51,7 @@ flowchart LR
   LB -- "events.impact" --> KAF
 ```
 
-The league decision cycle is plain Python, not LangGraph: gather context → propose orders (JSON schema) → validate → deterministic risk check → fill. The Eval Lab is a CLI over a Postgres view; there is no league API endpoint. Full design: [docs/QUANTPILOT_LEAGUE.md](./docs/QUANTPILOT_LEAGUE.md) and [ARCHITECTURE.md](./ARCHITECTURE.md).
+The league decision cycle is plain Python, not LangGraph: gather context → propose orders (JSON schema) → validate → deterministic risk check → fill. The Eval Lab reads a Postgres view: a CLI summary, a read-only snapshot API (`GET /api/league/lab/…`) and the `/lab` dashboard, which renders a committed aggregate snapshot. Full design: [docs/QUANTPILOT_LEAGUE.md](./docs/QUANTPILOT_LEAGUE.md) and [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Tech stack
 
@@ -61,7 +63,7 @@ The league decision cycle is plain Python, not LangGraph: gather context → pro
 | Graph | Neo4j 5.26 (projection of Postgres entities and relationships) |
 | Agents | LangGraph 0.6 research graph; league agents call `openai/gpt-4o-mini` and Mistral Small 24B via OpenRouter, or Ollama locally |
 | Simulation | XNYS calendar (`exchange-calendars`), next-bar fills, deterministic risk engine |
-| API / UI | FastAPI 0.128, Next.js 14 + TypeScript + Tailwind research desk |
+| API / UI | FastAPI 0.128, Next.js 14 + TypeScript + Tailwind: overview, research page and Eval Lab |
 | Infra | Docker Compose profiles, Terraform for an AWS staging layout (`infra/terraform`), Prometheus `/metrics` |
 | Quality | pytest, Hypothesis property tests for money code, GitHub Actions CI |
 
@@ -80,7 +82,7 @@ backend/alembic_league/  league schema migrations (0001 frozen; current head 001
 backend/tests/           unit, integration (Postgres), kafka, s3, spark, neo4j tiers; unit/league
 scripts/                 arena runners, backfills, graph seeding, lab summary
 config/                  universe, themes, rosters, LLM prices
-frontend/                Next.js research desk
+frontend/                Next.js app: / overview, /research, /lab
 mcp_server/              MCP tools (stdio)
 evals/                   research-agent evaluation harness
 infra/terraform/         AWS staging layout
@@ -128,7 +130,7 @@ backend/.venv/bin/python scripts/print_lab_summary.py --experiment demo --databa
 
 On an empty test database every slot is `no_news`, so the summary shows zero eligible cycles. The eval-v3 numbers come from `print_lab_summary.py --experiment eval-v3` on a dev database that holds the run; market data and run rows are not committed. Live runs (`scripts/run_arena_batch.py`) need Massive and OpenRouter keys and the seeded graph; see [docs/QUANTPILOT_LEAGUE.md](./docs/QUANTPILOT_LEAGUE.md#11-evaluation-lab).
 
-Research desk: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm install && npm run dev` (port 3000).
+Research page: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm install && npm run dev`, then open http://localhost:3000/research. Without the API, `/research` shows an offline state with these commands; `/` and `/lab` need no backend.
 
 ## How the evaluation works
 
@@ -136,7 +138,44 @@ Research desk: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm i
 2. **Unit:** one attempt-1 proposal (holds included), scored by the same deterministic validator, risk engine and fill simulator on both arms; infra failures are excluded and counted.
 3. **Metrics:** validity on shared checks, hold rate, unsupported-claim rate (shadow graph link for the ungrounded arm), state hallucination (selling a ticker not held), format errors.
 4. **Statistics:** grounded minus ungrounded per session date, percentile block bootstrap over dates (10,000 resamples, fixed seed, 95% CI).
-5. **Run:** eval-v3, 30 XNYS sessions (2026-10-16 to 2026-11-27), T+1 replay, $2.32 of model spend.
+5. **Run:** eval-v3, 30 XNYS sessions (2026-10-16 to 2026-11-27), T+1 replay, at least $2.32 of model spend (190 cycles returned no usage, so their cost is unknown and not in the sum).
+
+## Frontend
+
+![Overview page: pitch, headline result card, research agent and Eval Lab cards, architecture lanes and tech stack](./docs/img/overview-desktop-light.png)
+
+Three pages share one shell (left rail, bottom bar on mobile, a data-source chip and a light/dark theme toggle in the top bar). The light theme is the default; with no saved choice the page follows `prefers-color-scheme`.
+
+- `/` Overview: the headline result computed from the snapshot, links to the research agent and the Eval Lab, the two-lane architecture and the stack split into shipped and not shipped.
+- `/research`: the LangGraph research agent. It checks `GET /health` first; with no backend it shows the commands to start one and disables submit instead of failing on submit.
+- `/lab`: the eval-v3 results.
+
+![Eval Lab /lab page: question, answer, cost, KPI tiles, forest plot with tooltips, daily trend, cycle outcomes, self-audit, twin-test diagram and twin table](./docs/img/lab-desktop-light.png)
+
+Full-size review cuts of the same page: [hero and KPIs](./docs/img/lab-desktop-light-top.png), [forest plot and daily trend](./docs/img/lab-desktop-light-middle.png), [self-audit and method](./docs/img/lab-desktop-light-bottom.png).
+
+`/lab` opens on gpt-4o-mini. The forest plot starts with hallucinated sells, hold rate, trade validity and shared-rules validity. Select **Show all metrics** for the other rows, or switch models to compare results. Hover or focus a row for the arm rates, confidence interval and sample size. The tile sparklines and daily trend use the same trailing five-session average; faint dots show the daily rates.
+
+For hallucinated sells, relative change is `(grounded rate − ungrounded rate) / ungrounded rate`, omitted when the baseline is zero or unavailable. The paired difference and its 95% CI remain in percentage points. A proposal is one first-attempt unit, including holds; a malformed reply counts as one failed unit and an empty list as one hold. Trade-only rates exclude holds. See the [full definitions](./docs/QUANTPILOT_LEAGUE.md#11-evaluation-lab).
+
+The validity self-audit shows the effect of applying the same checks to both arms. Expand outcomes, method, the sortable twin table or caveats for details. P&L is descriptive only, with no CI. All results come from the [aggregate snapshot](./frontend/public/data/lab/eval-v3.json), which is tested to exclude news text, prices and ticker rows.
+
+![Research page offline: the backend commands, a disabled submit and a link to the Eval Lab](./docs/img/research-desktop-light.png)
+
+Dark theme: [overview](./docs/img/overview-desktop-dark.png), [lab](./docs/img/lab-desktop-dark.png), [research](./docs/img/research-desktop-dark.png). Mobile (390 px), light: [overview](./docs/img/overview-mobile-light.png), [lab](./docs/img/lab-mobile-light.png), [research](./docs/img/research-mobile-light.png); dark: [overview](./docs/img/overview-mobile-dark.png), [lab](./docs/img/lab-mobile-dark.png), [research](./docs/img/research-mobile-dark.png). Design tokens and components: [DESIGN.md](./DESIGN.md).
+
+```bash
+cd frontend && npm install && npm run dev    # http://localhost:3000/lab, reads the committed snapshot; no backend needed
+npm test                                     # formatters, WCAG contrast of both themes, DOM tests (toggles, tooltips, offline state)
+node qa/capture-lab.mjs                      # with `next start -p 3118`: screenshots to docs/img in both themes + axe WCAG 2.2 AA scan
+
+# Live mode: the page fetches GET /api/league/lab/eval-v3/snapshot and falls back to the snapshot with a notice
+NEXT_PUBLIC_LAB_SOURCE=api NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm run dev
+
+# Regenerate the snapshot from a database that holds the run (read-only; same builder as the API)
+backend/.venv/bin/python scripts/export_lab_snapshot.py --experiment eval-v3 \
+  --out frontend/public/data/lab/eval-v3.json
+```
 
 ## Limitations
 

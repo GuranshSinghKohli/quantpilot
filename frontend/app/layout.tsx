@@ -1,50 +1,34 @@
 import type { Metadata } from "next";
-import { Orbitron, JetBrains_Mono, Share_Tech_Mono } from "next/font/google";
-import MotionProvider from "@/components/motion/MotionProvider";
-import CornerMascot from "@/components/motion/CornerMascot";
+import { Inter, JetBrains_Mono } from "next/font/google";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
-const display = Orbitron({
+const sans = Inter({
   subsets: ["latin"],
-  weight: ["400", "600", "700", "800", "900"],
-  variable: "--font-display",
-  display: "swap",
-});
-
-const sans = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
   display: "swap",
 });
 
-const mono = Share_Tech_Mono({
+const mono = JetBrains_Mono({
   subsets: ["latin"],
-  weight: "400",
+  weight: ["400", "500", "600"],
   variable: "--font-mono",
   display: "swap",
 });
 
-const DIRECTION_CONTRACT = `<!--
-impeccable-direction seed:21b13b67 world:cyberpunk-glitch
-THESIS: The investigation is a hacked terminal in the sprawl — a volatile feed of ranked claims, not a cream broadsheet or a clean brokerage desk.
-OWN-WORLD: Void #0a0a0f, card #12121a, acid #00ff88, magenta #ff00ff, cyan #00d4ff, destructive #ff3366. Orbitron banners, JetBrains Mono body, Share Tech Mono labels. Chamfered clip-path panels, neon glow, scanlines, chromatic glitch. Vanta net clipped to the quote HUD.
-STORY: The visitor reads the signed move as a compromised uplink, then the ranked claims, the receipts, and whether the Devil's Advocate killed the lead.
-FIRST VIEWPORT: Terminal status, glitched QUANTPILOT, ticker prompt with > prefix, holographic quote HUD, three chamfered columns.
-FORM: User-pinned Cyberpunk / Glitch design system. Seed key 21b13b67.
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
--->`;
-
 export const metadata: Metadata = {
-  title: "QuantPilot — orchestrated equity agents",
+  title: "QuantPilot: research agents and a knowledge-graph grounding eval",
   description:
-    "Personal LangGraph + investigation-runner bench: 11 sequential research nodes, a planner that picks tools, then rank / verify / Devil's Advocate.",
+    "A data and AI systems project: source-backed LangGraph research agents, and a paired experiment testing whether knowledge-graph grounding reduces LLM agent hallucination.",
 };
 
 export const viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#0a0a0f",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fafaf9" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f1115" },
+  ],
 };
 
 export default function RootLayout({
@@ -53,21 +37,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${display.variable} ${sans.variable} ${mono.variable}`}
-    >
-      <body className="min-h-screen font-sans antialiased">
-        <div
-          aria-hidden
-          style={{ display: "none" }}
-          dangerouslySetInnerHTML={{ __html: DIRECTION_CONTRACT }}
-        />
-        <MotionProvider>
-          {children}
-          <CornerMascot />
-        </MotionProvider>
-      </body>
+    <html lang="en" data-theme="light" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-bg font-sans text-fg antialiased">{children}</body>
     </html>
   );
 }

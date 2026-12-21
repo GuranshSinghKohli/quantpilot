@@ -78,7 +78,7 @@ function CompanyBody({ data }: { data: CompanyIntelligence }) {
         )}
         <Link
           href="/dashboard"
-          className="mt-3 inline-block font-mono text-sm uppercase tracking-osd text-readout hover:text-caution"
+          className="mt-3 inline-block font-mono text-sm text-readout hover:text-caution"
         >
           Dashboard
         </Link>

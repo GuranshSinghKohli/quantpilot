@@ -29,7 +29,7 @@ export default function AppHeader({
 
   return (
     <header className="relative z-40 border-b border-hud bg-letterbox">
-      <div className="flex items-center justify-between gap-3 border-b border-hud px-3 py-1.5 font-mono text-[0.6875rem] uppercase tracking-osd text-readout sm:px-4">
+      <div className="flex items-center justify-between gap-3 border-b border-hud px-3 py-1.5 font-mono text-[0.6875rem] text-readout sm:px-4">
         <p>
           <span className="text-caution">&gt;</span> graph // case {folio}
         </p>
@@ -41,12 +41,11 @@ export default function AppHeader({
           <span className={apiReachable === false ? "text-down" : "text-caution"}>
             {link}
           </span>
-          <span className="cyber-cursor">_</span>
         </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
-        <h1 className="cyber-glitch shrink-0 font-display text-xl font-black uppercase tracking-wide text-osd sm:text-2xl">
+        <h1 className="shrink-0 text-16 font-semibold tracking-[-0.02em] text-osd sm:text-20">
           QuantPilot
         </h1>
 
