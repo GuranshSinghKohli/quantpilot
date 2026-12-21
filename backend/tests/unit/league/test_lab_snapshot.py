@@ -297,6 +297,29 @@ def _seed_lab(session, seed, experiment: str, *, mixed: bool = False):
     session.flush()
 
 
+def test_lab_cost_contract_excludes_unknown_attempts_from_summary_and_snapshot(league_session) -> None:
+    """The frontend formats this same contract as a lower bound, not a budget reservation."""
+    session, seed, _ = league_session
+    experiment = "lab-cost"
+    g, _ = _lab_agent(session, seed, name="cost-g", grounded=True, experiment=experiment)
+    u, _ = _lab_agent(session, seed, name="cost-u", grounded=False, experiment=experiment)
+    session.add_all([
+        _cycle(g, "2026-11-20/10:00", cost_status="reported", cost_usd=Decimal("0.12")),
+        _cycle(u, "2026-11-20/10:00", cost_status="priced", cost_usd=Decimal("0.25")),
+        _cycle(u, "2026-11-20/11:15", cost_status="unknown", cost_usd=None, status="failed", error="timeout"),
+        _cycle(g, "2026-11-20/11:15", attempts=0, error="no_news", is_hold=True),
+    ])
+    session.flush()
+    rows, versions, outcomes = load_snapshot_inputs(session, experiment)
+    summary = render_summary(rows, experiment, resamples=20)
+    assert "cumulative_cost_usd 0.370000 cost_unknown_cycles 1" in summary
+    snap = build_snapshot(rows, versions, outcomes, experiment_id=experiment, starting_cash=Decimal("1000"),
+                          generated_at=STAMP, git_hash="abc123", resamples=20)
+    contract = json.loads((ROOT / "frontend/qa/lab-cost.fixture.json").read_text())
+    assert {k: snap["meta"][k] for k in ("cost_usd", "cost_unknown_cycles")} == contract["meta"]
+    assert contract["label"] == "≥ $0.37"
+
+
 def test_cycle_outcomes_match_the_view_buckets(league_session) -> None:
     session, seed, _engine = league_session
     _seed_lab(session, seed, "lab-outcomes")

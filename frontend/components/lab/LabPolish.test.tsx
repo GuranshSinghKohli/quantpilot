@@ -8,10 +8,15 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import {
   FOREST_PRIMARY,
   LAB_STATIC_PATH,
+  armEntry,
   ciPp,
+  costLabel,
+  count,
+  dailySeries,
   headlineModel,
   isLabSnapshot,
   pairedMetric,
+  sellChangeLabel,
   type LabSnapshot,
 } from "../../lib/lab.ts";
 import Overview from "../overview/Overview.tsx";
@@ -25,6 +30,74 @@ function snapshot(): LabSnapshot {
 }
 
 afterEach(cleanup);
+
+test("the Postgres summary and snapshot cost contract renders as a lower bound", () => {
+  // Validated against real view rows in test_lab_cost_contract_excludes_unknown_attempts_from_summary_and_snapshot.
+  const contract = JSON.parse(readFileSync(path.join(process.cwd(), "qa/lab-cost.fixture.json"), "utf8"));
+  const data = snapshot();
+  assert.equal(costLabel({ ...data.meta, ...contract.meta }).text, contract.label);
+  render(<LabDashboard snapshot={data} source="static" />);
+  const cost = screen.getByRole("button", { name: "≥ $2.32 model spend" });
+  fireEvent.focus(cost);
+  const note = screen.getByRole("tooltip").textContent ?? "";
+  assert.match(note, /190 cycles returned no usage.*excludes their unknown costs/);
+  assert.equal(note.split(/(?<=\.)\s+/).length, 1);
+});
+
+test("visible rates use proposals while tooltips keep the source denominators", () => {
+  const data = snapshot();
+  render(<LabDashboard snapshot={data} source="static" />);
+  assert.ok(screen.getByText(new RegExp(`${count(data.meta.units)} first-attempt proposals`)));
+  const plot = screen.getByTestId("forest-plot");
+  fireEvent.click(within(plot).getByRole("button", { name: /Show all metrics/ }));
+  for (const node of [...screen.getAllByTestId("metric-tile"), plot]) {
+    const visible = node.cloneNode(true) as HTMLElement;
+    visible.querySelectorAll("[hidden]").forEach((tip) => tip.remove());
+    assert.doesNotMatch(visible.textContent ?? "", /\bunits\b/i);
+    assert.match(visible.textContent ?? "", /proposals/);
+    assert.ok(node.textContent?.includes(data.definitions[node.dataset.metric ?? "validity"]));
+  }
+});
+
+test("hallucinated sells show relative change from unrounded arm rates and refuse a zero base", () => {
+  const data = structuredClone(snapshot());
+  const metric = "action_state_hallucination";
+  const base = armEntry(data, headlineModel(data), "ungrounded")!;
+  const grounded = armEntry(data, headlineModel(data), "grounded")!;
+  const { rerender } = render(<LabDashboard snapshot={data} source="static" />);
+  const labels = () => [...document.querySelectorAll(`[data-metric="${metric}"]`)].map(
+    (node) => node.textContent?.match(/\([^)]*% relative\)/)?.[0] ?? null
+  );
+  assert.deepEqual(labels(), ["(−60% relative)", "(−60% relative)"]);
+  base.rates[metric] = 0.04;
+  grounded.rates[metric] = 0.05;
+  rerender(<LabDashboard snapshot={data} source="static" />);
+  assert.deepEqual(labels(), ["(+25% relative)", "(+25% relative)"]);
+  base.rates[metric] = 0;
+  rerender(<LabDashboard snapshot={data} source="static" />);
+  assert.deepEqual(labels(), [null, null]);
+  assert.equal(sellChangeLabel([
+    { model: "a", grounded: 0.1, ungrounded: 0.2, groundedUnits: 3, ungroundedUnits: 1 },
+    { model: "b", grounded: 0.3, ungrounded: 0.2, groundedUnits: 1, ungroundedUnits: 3 },
+  ]), "(−25% relative)");
+});
+
+test("the daily trend opens on the headline model and both tile lines use the trailing mean", () => {
+  const data = structuredClone(snapshot());
+  for (const arm of ["grounded", "ungrounded"] as const) {
+    const line = dailySeries(data, headlineModel(data), arm, "hold_rate")!;
+    line.points = line.points.slice(0, 6).map((p, i) => ({ ...p, value: i === 0 ? 1 : 0 }));
+  }
+  render(<LabDashboard snapshot={data} source="static" />);
+  const group = screen.getByRole("radiogroup", { name: "Daily model" });
+  assert.equal(within(group).getByRole("radio", { checked: true }).textContent, "gpt-4o-mini");
+  const tile = screen.getByTestId("lab-dashboard").querySelector('article[data-metric="hold_rate"]')!;
+  const paths = [...tile.querySelectorAll("svg[aria-label^='5-session average'] path")];
+  // Means: missing, missing, 1/3, 1/4, 1/5, 0. The first session leaves the window on day six.
+  assert.deepEqual(paths.map((p) => p.getAttribute("d")), Array(2).fill("M40.00,2.00L60.00,11.00L80.00,16.40L100.00,38.00"));
+  fireEvent.click(within(group).getByRole("radio", { name: "All pairs" }));
+  assert.equal(within(group).getByRole("radio", { checked: true }).textContent, "All pairs");
+});
 
 function visibleRows(): string[] {
   return [...screen.getByTestId("forest-plot").querySelectorAll<HTMLLIElement>("li[data-metric]")]

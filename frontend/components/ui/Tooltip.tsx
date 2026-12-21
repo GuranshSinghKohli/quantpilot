@@ -3,6 +3,7 @@
 import {
   cloneElement,
   isValidElement,
+  useEffect,
   useId,
   useState,
   type KeyboardEvent,
@@ -45,6 +46,23 @@ export function Tooltip({
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const tip = document.getElementById(id);
+    if (!tip) return;
+    // Preserve the requested alignment unless it would clip a wrapped row's tooltip.
+    function fit(node: HTMLElement) {
+      node.style.translate = "";
+      const { left, right } = node.getBoundingClientRect();
+      const edge = document.documentElement.clientWidth - 8;
+      const shift = left < 8 ? 8 - left : Math.min(0, edge - right);
+      if (shift) node.style.translate = `${shift}px`;
+    }
+    const reposition = () => fit(tip);
+    reposition();
+    window.addEventListener("resize", reposition);
+    return () => window.removeEventListener("resize", reposition);
+  }, [id, open]);
   const trigger = isValidElement(children)
     ? cloneElement(children as ReactElement<Record<string, unknown>>, { "aria-describedby": id })
     : children;
@@ -66,7 +84,7 @@ export function Tooltip({
         role="tooltip"
         hidden={!open}
         className={cn(
-          "pointer-events-none absolute z-40 w-max max-w-[18rem] rounded-control border border-line-strong bg-raised px-3 py-2",
+          "pointer-events-none absolute z-40 w-max max-w-[min(18rem,calc(100vw-1rem))] rounded-control border border-line-strong bg-raised px-3 py-2",
           "text-left text-14 leading-relaxed text-fg shadow-pop",
           SIDE[side],
           ALIGN[align],

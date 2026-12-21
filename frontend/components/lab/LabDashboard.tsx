@@ -4,8 +4,10 @@ import { ChevronDown, ExternalLink, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   EVAL_RESULTS_URL,
+  ROLLING_DAYS,
   TILE_METRICS,
   armEntry,
+  armRates,
   ciPp,
   costLabel,
   count,
@@ -14,6 +16,7 @@ import {
   forestBound,
   hallucinationHeadline,
   headlineModel,
+  metricDescription,
   metricLabel,
   modelFindings,
   modelLabel,
@@ -21,6 +24,8 @@ import {
   pairedScope,
   pct,
   pp,
+  rollingMean,
+  sellChangeLabel,
   verdict,
   type LabSnapshot,
   type LabSource,
@@ -111,8 +116,8 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
         </Tooltip>
       </div>
       <p className="num text-14 text-muted">
-        {meta.experiment_id} · {meta.session_dates.first} → {meta.session_dates.last} · {count(meta.units)} attempt-1
-        units · {count(meta.excluded.infra)} infra cycles excluded
+        {meta.experiment_id} · {meta.session_dates.first} → {meta.session_dates.last} · {count(meta.units)} first-attempt
+        proposals · {count(meta.excluded.infra)} infra cycles excluded
       </p>
     </header>
   );
@@ -121,7 +126,7 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
 function Tiles({ snapshot }: { snapshot: LabSnapshot }) {
   const model = headlineModel(snapshot);
   return (
-    <div className="grid gap-4 md:grid-cols-3" data-chart="kpi-sparklines">
+    <div className="grid gap-4 xl:grid-cols-3" data-chart="kpi-sparklines">
       {TILE_METRICS.map((metric) => {
         const grounded = armEntry(snapshot, model, "grounded");
         const ungrounded = armEntry(snapshot, model, "ungrounded");
@@ -135,8 +140,9 @@ function Tiles({ snapshot }: { snapshot: LabSnapshot }) {
             data-testid="metric-tile"
             data-metric={metric}
             label={metricLabel(metric)}
-            description={snapshot.definitions[metric]}
+            description={metricDescription(snapshot, metric)}
             value={pct(grounded?.rates[metric])}
+            valueNote={metric === "action_state_hallucination" ? sellChangeLabel(armRates(snapshot, model, metric)) : null}
             caption={
               <span className="flex flex-wrap items-center gap-x-2">
                 <span className="flex items-center gap-1.5">
@@ -153,15 +159,15 @@ function Tiles({ snapshot }: { snapshot: LabSnapshot }) {
               value: pp(diff?.estimate),
               ci: ciPp(diff?.ci_low ?? null, diff?.ci_high ?? null),
               tone: DELTA_TONE[v.tone],
-              verdict: <VerdictChip item={diff} />,
+              verdict: <VerdictChip item={diff} definition={snapshot.definitions[metric]} />,
             }}
             sparkline={
               g && u ? (
                 <Sparkline
-                  label={`Daily ${metricLabel(metric).toLowerCase()}, grounded and ungrounded, ${snapshot.meta.session_dates.first} to ${snapshot.meta.session_dates.last}`}
+                  label={`${ROLLING_DAYS}-session average: ${metricLabel(metric).toLowerCase()}, grounded and ungrounded, ${snapshot.meta.session_dates.first} to ${snapshot.meta.session_dates.last}`}
                   series={[
-                    { values: u.points.map((p) => p.value), color: ARM_COLOR.ungrounded, dashed: true },
-                    { values: g.points.map((p) => p.value), color: ARM_COLOR.grounded },
+                    { values: rollingMean(u.points.map((p) => p.value)), color: ARM_COLOR.ungrounded, dashed: true },
+                    { values: rollingMean(g.points.map((p) => p.value)), color: ARM_COLOR.grounded },
                   ]}
                 />
               ) : undefined
@@ -190,7 +196,7 @@ export default function LabDashboard({
   const { meta } = snapshot;
   const headModel = headlineModel(snapshot);
   const [forestModel, setForestModel] = useState<string>(headModel);
-  const [trendModel, setTrendModel] = useState<string>(ALL);
+  const [trendModel, setTrendModel] = useState<string>(headModel);
   const [trendMetric, setTrendMetric] = useState<string>(snapshot.daily.metrics[0]);
   const bound = useMemo(() => forestBound(snapshot.paired), [snapshot.paired]);
   const forest = pairedScope(snapshot.paired, forestModel === ALL ? null : forestModel) ?? snapshot.paired[0];
@@ -225,8 +231,9 @@ export default function LabDashboard({
               title="Results"
               description={
                 <>
-                  {modelLabel(headModel)}, grounded vs ungrounded. Rates are attempt-1 percentages; differences are
-                  percentage points (pp) with a {ciLevel} paired block-bootstrap CI over {forest.days} session days.
+                  {modelLabel(headModel)}, grounded vs ungrounded. First-attempt rates with {ROLLING_DAYS}-session
+                  averages in the sparklines. Differences are in percentage points (pp) with a {ciLevel} paired
+                  block-bootstrap CI over {forest.days} session days.
                 </>
               }
               aside={<ArmLegend dashed />}
@@ -264,7 +271,7 @@ export default function LabDashboard({
             <SectionHeader
               anchor="daily"
               title="Daily trend"
-              description={`${metricLabel(trendMetric)} per session day (${modelLabel(trendModel === ALL ? null : trendModel)}). Rate = ${snapshot.definitions[trendMetric] ?? trendMetric}.`}
+              description={`${metricLabel(trendMetric)} per session day (${modelLabel(trendModel === ALL ? null : trendModel)}). Rate = ${metricDescription(snapshot, trendMetric)}.`}
             />
             <Card>
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">

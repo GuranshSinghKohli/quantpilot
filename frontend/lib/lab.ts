@@ -156,7 +156,7 @@ export const METRIC_LABELS: Record<string, string> = {
   action_validity: "Trade validity",
   unsupported_claim_rate: "Unsupported claims",
   action_unsupported_claim_rate: "Unsupported claims (trades)",
-  state_hallucination: "Hallucinated sells (all units)",
+  state_hallucination: "Hallucinated sells (all proposals)",
   action_state_hallucination: "Hallucinated sells",
   format_error: "Format errors",
   retry_recovery: "Retry recovery",
@@ -177,6 +177,13 @@ const LOWER_IS_BETTER = new Set([
 
 export function metricLabel(metric: string): string {
   return METRIC_LABELS[metric] ?? metric;
+}
+
+/** Keep the source definitions intact for technical tooltips and exports. */
+export function metricDescription(snapshot: LabSnapshot, metric: string): string {
+  return (snapshot.definitions[metric] ?? metric)
+    .replace(/\battempt-1 units\b/g, "first-attempt proposals")
+    .replace(/\bunits\b/g, "proposals");
 }
 
 export function lowerIsBetter(metric: string): boolean {
@@ -257,7 +264,7 @@ export function armEntry(snapshot: LabSnapshot, model: string, arm: Arm): ArmEnt
 export function denominatorLabel(metric: string, entry: ArmEntry | undefined): string {
   if (!entry) return "";
   if (metric.startsWith("action_")) return `${count(entry.action_units)} trades`;
-  return `${count(entry.units)} units`;
+  return `${count(entry.units)} proposals`;
 }
 
 export interface Verdict {
@@ -395,6 +402,25 @@ export function armRates(snapshot: LabSnapshot, model: string | null, metric: st
   });
 }
 
+/** Pool by trade count, not by averaging model percentages or relative changes. */
+export function sellChangeLabel(rates: ArmRates[]): string | null {
+  function rate(arm: Arm) {
+    let total = 0;
+    let trades = 0;
+    for (const row of rates) {
+      const n = arm === "grounded" ? row.groundedUnits : row.ungroundedUnits;
+      if (!n) continue;
+      const value = row[arm];
+      if (value == null) return null;
+      total += value * n;
+      trades += n;
+    }
+    return trades ? total / trades : null;
+  }
+  const change = relativeChange(rate("ungrounded"), rate("grounded"));
+  return change == null ? null : `(${signed(change * 100, 0)}% relative)`;
+}
+
 export function dailySeries(snapshot: LabSnapshot, model: string | null, arm: Arm, metric: string): DailySeries | undefined {
   return snapshot.daily.series.find(
     (series) => series.metric === metric && series.arm === arm && (series.model ?? null) === model
@@ -437,7 +463,7 @@ export function costLabel(meta: LabSnapshot["meta"]): { text: string; note: stri
   if (unknown > 0) {
     return {
       text: `≥ ${usd(meta.cost_usd)}`,
-      note: `${usd(meta.cost_usd)} is the sum over cycles with a reported or list-priced cost. ${count(unknown)} cycles returned no usage, so their cost is unknown and not in the sum: the total is a lower bound.`,
+      note: `${usd(meta.cost_usd, 4)} is a lower bound: ${count(unknown)} ${unknown === 1 ? "cycle" : "cycles"} returned no usage, so the sum excludes their unknown costs.`,
     };
   }
   return { text: usd(meta.cost_usd), note: "Sum of reported or list-priced model cost for every cycle." };

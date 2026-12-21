@@ -56,10 +56,26 @@ export const VERDICT_TONE: Record<Verdict["tone"], Tone> = {
 };
 
 /** Plain-language chip; hover or focus shows the exact difference and CI. */
-export function VerdictChip({ item, align = "center" }: { item: PairedMetric | undefined; align?: "start" | "center" | "end" }) {
+export function VerdictChip({
+  item,
+  align = "center",
+  definition,
+}: {
+  item: PairedMetric | undefined;
+  align?: "start" | "center" | "end";
+  definition?: string;
+}) {
   const v: Verdict = verdict(item);
   return (
-    <Tooltip content={verdictDetail(item)} align={align}>
+    <Tooltip
+      content={
+        <>
+          {verdictDetail(item)}
+          {definition && <span className="mt-2 block text-muted">Rate: {definition}</span>}
+        </>
+      }
+      align={align}
+    >
       <button type="button" data-testid="verdict-chip" className="cursor-default rounded-pill">
         <Badge tone={VERDICT_TONE[v.tone]} dot>
           {v.text}

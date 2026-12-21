@@ -14,6 +14,7 @@ export function StatTile({
   label,
   description,
   value,
+  valueNote,
   caption,
   delta,
   sparkline,
@@ -24,6 +25,7 @@ export function StatTile({
   label: string;
   description?: ReactNode;
   value: string;
+  valueNote?: string | null;
   caption?: ReactNode;
   delta?: StatDelta;
   sparkline?: ReactNode;
@@ -35,8 +37,11 @@ export function StatTile({
       {...rest}
     >
       <h3 className="text-14 font-medium text-fg">{label}</h3>
-      {description && <p className="mt-1 text-14 leading-relaxed text-muted">{description}</p>}
-      <p className="num mt-4 text-40 font-medium text-fg">{value}</p>
+      {description && <p className="mt-1 text-14 leading-relaxed text-muted xl:min-h-[3.25em]">{description}</p>}
+      <p className="mt-4 flex flex-wrap items-baseline gap-x-3 text-fg">
+        <span className="num text-40 font-medium">{value}</span>
+        {valueNote && <span className="text-14 text-muted">{valueNote}</span>}
+      </p>
       {caption && <div className="mt-1 text-14 text-muted">{caption}</div>}
       {delta && (
         <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -52,8 +57,8 @@ export function StatTile({
           {delta.verdict}
         </div>
       )}
-      {sparkline && <div className="mt-5">{sparkline}</div>}
-      {footnote && <div className="mt-auto pt-3 text-14 text-muted">{footnote}</div>}
+      {sparkline && <div className="mt-auto pt-5">{sparkline}</div>}
+      {footnote && <div className="pt-3 text-14 text-muted">{footnote}</div>}
     </article>
   );
 }

@@ -7,10 +7,12 @@ import {
   ciPp,
   count,
   forestOrder,
+  metricDescription,
   metricLabel,
   modelLabel,
   pct,
   pp,
+  sellChangeLabel,
   type LabSnapshot,
   type PairedScope,
 } from "@/lib/lab";
@@ -87,7 +89,7 @@ export default function ForestPlot({
   const extra = rows.filter((row) => !row.primary).length;
   return (
     <div data-testid="forest-plot" data-chart="forest" data-scope={scope.scope}>
-      <div className="hidden grid-cols-[minmax(12rem,16rem)_1fr_minmax(14rem,16rem)] gap-x-6 border-b border-line pb-2 text-14 text-muted md:grid">
+      <div className="hidden grid-cols-[minmax(12rem,16rem)_1fr_minmax(14rem,16rem)] gap-x-6 border-b border-line pb-2 text-14 text-muted xl:grid">
         <span>Metric</span>
         <span className="text-center">Grounded minus ungrounded (pp)</span>
         <span className="text-right">Difference · 95% CI</span>
@@ -97,10 +99,12 @@ export default function ForestPlot({
           const defined = item.estimate != null;
           const effect = item.excludes_zero;
           const rates = armRates(snapshot, scope.model, item.metric);
+          const relative = item.metric === "action_state_hallucination" ? sellChangeLabel(rates) : null;
           const units = rates.reduce((sum, r) => sum + r.groundedUnits + r.ungroundedUnits, 0);
           const tip = (
             <div className="space-y-2" data-testid="forest-tooltip">
               <p className="font-medium text-fg">{metricLabel(item.metric)}</p>
+              <p className="text-muted">{snapshot.definitions[item.metric]}</p>
               <ul className="space-y-1">
                 {rates.map((r) => (
                   <li key={r.model} className="num">
@@ -132,13 +136,13 @@ export default function ForestPlot({
               hidden={!primary && !showAll}
               data-metric={item.metric} data-excludes-zero={effect ? "true" : "false"}
               className={cn(
-                "grid grid-cols-1 gap-x-6 gap-y-2 border-b border-line py-4 last:border-b-0 md:grid-cols-[minmax(12rem,16rem)_1fr_minmax(14rem,16rem)] md:items-center",
+                "grid grid-cols-1 gap-x-6 gap-y-2 border-b border-line py-4 last:border-b-0 xl:grid-cols-[minmax(12rem,16rem)_1fr_minmax(14rem,16rem)] xl:items-center",
                 !primary && !showAll && "!hidden"
               )}
             >
               <div className="min-w-0">
                 <p className="text-15 font-medium text-fg">{metricLabel(item.metric)}</p>
-                <p className="mt-0.5 line-clamp-2 text-14 leading-snug text-muted">{snapshot.definitions[item.metric]}</p>
+                <p className="mt-0.5 text-14 leading-snug text-muted">{metricDescription(snapshot, item.metric)}</p>
               </div>
               <Tooltip as="div" content={tip} side="bottom" wrapperClassName="w-full">
                 <div
@@ -187,9 +191,10 @@ export default function ForestPlot({
                   )}
                 </div>
               </Tooltip>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 md:flex-col md:flex-nowrap md:items-end md:gap-1">
-                <p className="num whitespace-nowrap text-14 text-fg md:text-right">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 xl:flex-col xl:flex-nowrap xl:items-end xl:gap-1">
+                <p className="num text-14 text-fg xl:text-right">
                   {pp(item.estimate)} <span className="text-14 text-muted">{ciPp(item.ci_low, item.ci_high)}</span>
+                  {relative && <span className="mt-1 block font-sans text-muted">{relative}</span>}
                 </p>
                 <VerdictChip item={item} align="end" />
               </div>
@@ -197,8 +202,8 @@ export default function ForestPlot({
           );
         })}
       </ul>
-      <div className="grid grid-cols-1 gap-x-6 pt-2 md:grid-cols-[minmax(12rem,16rem)_1fr_minmax(14rem,16rem)]">
-        <span className="hidden md:block" />
+      <div className="grid grid-cols-1 gap-x-6 pt-2 xl:grid-cols-[minmax(12rem,16rem)_1fr_minmax(14rem,16rem)]">
+        <span className="hidden xl:block" />
         <div className="relative h-5" aria-hidden>
           {axis.map((tick, index) => (
             <span
