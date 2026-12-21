@@ -97,10 +97,13 @@ CAVEATS = (
     "Replay: T+1 replay of end-of-day data with simulated fills is not live trading.",
     "Seeds: the same seed is sent to both twins; provider seeds are not a determinism guarantee.",
     "Roster: Gemma 3 12B was dropped after a decoding runaway on its provider.",
-    "Dev database: never downgrade league revision 0008 on dev quantpilot (that drops league.bars).",
     "Returns leak: experiments run before the shown-paths prompt (eval-v1, eval-v2, eval-v3) "
     "listed returns for every candidate-path ticker, so ungrounded twins saw graph-reached "
     "tickers whose paths they were not shown.",
+)
+# Printed by the operator summary only; never part of the public lab snapshot.
+OPERATOR_NOTES = (
+    "Dev database: never downgrade league revision 0008 on dev quantpilot (that drops league.bars).",
 )
 # The same reason lists the view uses for format1 and runaway1.
 FORMAT_REJECTS = ("malformed_json", "bad_size", "bad_action", "bad_confidence")
@@ -567,4 +570,7 @@ def render_summary(
     lines.append("")
     lines.append("caveats")
     lines.extend(f"  - {item}" for item in CAVEATS)
+    lines.append("")
+    lines.append("operator notes")
+    lines.extend(f"  - {item}" for item in OPERATOR_NOTES)
     return "\n".join(lines) + "\n"

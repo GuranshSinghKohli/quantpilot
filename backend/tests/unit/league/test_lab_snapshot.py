@@ -21,11 +21,13 @@ from app.league.lab_metrics import (
     CYCLE_OUTCOMES,
     HEADLINE,
     METRICS,
+    OPERATOR_NOTES,
     block_bootstrap,
     cycle_outcomes,
     load_twin_days,
     pair_days,
     rate,
+    render_summary,
     total,
 )
 from app.league.lab_snapshot import (
@@ -245,6 +247,23 @@ def test_committed_eval_v3_snapshot_is_aggregate_only_and_complete() -> None:
     assert snap["pnl"]["descriptive"] is True and snap["pnl"]["ci"] is None
     assert sum(o["ok"] + o["format_error"] for o in snap["outcomes"]) == meta["eligible"]
     assert sum(o["infra"] for o in snap["outcomes"]) == meta["excluded"]["infra"]
+
+
+def test_operator_notes_stay_out_of_the_public_snapshot() -> None:
+    assert OPERATOR_NOTES and not set(OPERATOR_NOTES) & set(CAVEATS)
+    assert not any("0008" in caveat or "Dev database" in caveat for caveat in CAVEATS)
+    committed = json.loads(COMMITTED.read_text())
+    for snap in (_snapshot(), committed):
+        text = json.dumps(snap)
+        assert snap["caveats"] == list(CAVEATS)
+        for note in OPERATOR_NOTES:
+            assert note not in text
+        assert "Dev database" not in text
+    summary = render_summary(_rows(), "eval-v3", resamples=50, seed=1)
+    assert "operator notes" in summary
+    for note in OPERATOR_NOTES:
+        assert f"  - {note}" in summary
+    assert summary.index("caveats") < summary.index("operator notes")
 
 
 # --- database: outcomes agree with the view ---------------------------------------

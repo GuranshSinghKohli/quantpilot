@@ -2,8 +2,8 @@
   "schema": "lab-snapshot-v1",
   "meta": {
     "experiment_id": "eval-v3",
-    "generated_at": "2026-12-20T18:44:43+00:00",
-    "git_hash": "36dd7635ca32",
+    "generated_at": "2026-12-21T02:16:17+00:00",
+    "git_hash": "7f6a0f8e27a2",
     "data_version": "13d0ae61bf0e360d",
     "view": "league.lab_twin_days",
     "league_revision": "0012",
@@ -4770,7 +4770,6 @@
     "Replay: T+1 replay of end-of-day data with simulated fills is not live trading.",
     "Seeds: the same seed is sent to both twins; provider seeds are not a determinism guarantee.",
     "Roster: Gemma 3 12B was dropped after a decoding runaway on its provider.",
-    "Dev database: never downgrade league revision 0008 on dev quantpilot (that drops league.bars).",
     "Returns leak: experiments run before the shown-paths prompt (eval-v1, eval-v2, eval-v3) listed returns for every candidate-path ticker, so ungrounded twins saw graph-reached tickers whose paths they were not shown."
   ]
 }
