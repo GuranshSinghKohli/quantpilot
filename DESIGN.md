@@ -1,32 +1,46 @@
 ---
 name: QuantPilot
-description: Calm technical bench for a data and AI systems project. Neutral dark surfaces, one muted green accent, numbers in mono.
+description: Calm technical bench for a data and AI systems project. Light by default with a dark theme, neutral surfaces, one blue accent, numbers in mono.
 colors:
-  bg: "#0B0D10"
-  surface: "#12151A"
-  raised: "#181C22"
-  border: "rgba(255,255,255,0.08)"
-  border-strong: "rgba(255,255,255,0.16)"
-  text: "#E6E8EB"
-  muted: "#8A93A0"
-  accent: "#3ECF8E"
-  accent-hover: "#5AD9A0"
-  accent-ink: "#06140D"
-  success: "#4CC38A"
-  warn: "#E5A54B"
-  error: "#F2777A"
-  info: "#6CB4EE"
+  light:
+    bg: "#FAFAF9"
+    surface: "#FFFFFF"
+    raised: "#F5F5F4"
+    border: "#E7E5E4"
+    border-strong: "#D6D3D1"
+    text: "#1C1917"
+    muted: "#6B6760"
+    accent: "#3B5BDB"
+    accent-hover: "#3450C4"
+    accent-ink: "#FFFFFF"
+    positive: "#2F7D5B"
+    negative: "#B4443C"
+    warn: "#A16207"
+  dark:
+    bg: "#0F1115"
+    surface: "#161A20"
+    raised: "#1C2129"
+    border: "#262B33"
+    border-strong: "#363C46"
+    text: "#E7E9EC"
+    muted: "#8B93A1"
+    accent: "#7C93F0"
+    accent-hover: "#96A9F4"
+    accent-ink: "#0F1115"
+    positive: "#5FB38A"
+    negative: "#E07A70"
+    warn: "#D9A441"
 chart:
-  grounded: "#56B4E9"
-  ungrounded: "#E69F00"
-  ok: "#009E73"
-  format-error: "#CC79A7"
-  infra: "#F0E442"
-  excluded: "#5B6472"
+  grounded: "accent (#3B5BDB light, #7C93F0 dark), circle marker, solid line"
+  ungrounded: "#8A8580 light, #7A818C dark, square marker, dashed line"
+  ok: "neutral mark (#57534E light, #AEB4BE dark)"
+  format-error: "warn"
+  infra: "negative"
+  excluded: "#8A8580 light, #6A717D dark"
 typography:
-  ui: "Inter (next/font, --font-sans)"
-  numbers: "JetBrains Mono 400/500/600 (next/font, --font-mono), tabular-nums"
-  wordmark: "Orbitron 700/900 (next/font, --font-wordmark), logo only"
+  ui: "Inter (next/font, --font-sans); headings 600, sentence case"
+  numbers: "JetBrains Mono 400/500/600 (next/font, --font-mono), tabular-nums, numbers and code only"
+  wordmark: "QuantPilot in Inter 600, letter-spacing -0.02em"
   scale: [12, 14, 16, 20, 28, 40]
 spacing: "4/8 px grid; content max width 1200 px"
 radius: { control: "10px", card: "12px", pill: "9999px" }
@@ -35,42 +49,51 @@ motion: { fast: "150ms", base: "200ms", ease: "cubic-bezier(0.16, 1, 0.3, 1)" }
 
 # QuantPilot design system
 
-Applies to the shell and the three main pages: `/` (Overview), `/research` and `/lab`. The legacy pages (`/investigate`, `/dashboard`, `/companies`, `/investigations`) keep the older desk styling through the legacy Tailwind keys (`osd`, `readout`, `caution`, `hud`) and `DeskChrome`; they are not part of this system yet.
+Applies to the shell and the three main pages: `/` (Overview), `/research` and `/lab`. The legacy pages (`/investigate`, `/dashboard`, `/companies`, `/investigations`) keep their layout, but their legacy Tailwind keys (`osd`, `readout`, `caution`, `hud`, `cyan`, `magenta`, `up`, `down`) now map to the same theme tokens, so they follow the light and dark themes too.
 
 ## Principles
 
 - A reviewer should see the workflow, the evidence and the uncertainty. Charts show CIs; verdicts say "no clear effect" when an interval includes 0.
 - Every number on a page comes from the committed snapshot JSON or an API response. Components format values; they never invent them.
-- The accent green is for primary actions, focus rings and the "live" dot. Status colours carry meaning (success, warn, error, info) and are not decoration.
+- The accent blue is only for primary buttons, links, focus rings and the selected toggle or segment. Everything else is neutral. Positive, negative and warn carry meaning (effect direction, verification status, errors) and are not decoration.
+- No decoration effects: no glow, neon, scanlines, grid or CRT backgrounds, pixel fonts, glitch text or mascots.
+- Headings are Inter 600 in sentence case, never all caps. Letter-spaced labels are allowed only for tiny section eyebrows.
 - Motion is functional only: 150–200 ms colour and transform transitions on hover, toggles and tab changes. `prefers-reduced-motion` turns transitions and smooth scrolling off.
+
+## Themes
+
+Light is the default. The top bar has a theme toggle (`frontend/components/shell/ThemeToggle.tsx`, `aria-pressed` when dark). The choice is saved in `localStorage` under `qp-theme`; with no saved choice the page follows `prefers-color-scheme` and keeps following it if the system setting changes. An inline script in `<head>` (`THEME_INIT_SCRIPT` in `frontend/lib/theme.ts`) sets `data-theme` on `<html>` before first paint, so there is no flash. Every `localStorage` and `matchMedia` call is inside try/catch; if storage throws, the toggle still switches the theme for the session.
 
 ## Tokens
 
 Tokens live in two places that must agree:
 
-- `frontend/app/globals.css` defines `--qp-*` CSS variables. Colours are RGB channels (`--qp-bg: 11 13 16`) so Tailwind opacity modifiers work (`bg-brand/10`).
-- `frontend/tailwind.config.ts` maps them to class names: `bg`, `surface`, `raised`, `line`, `line-strong`, `fg`, `muted`, `brand` (`DEFAULT`, `hover`, `ink`), `success`, `warn`, `danger`, `info`; font sizes `text-12` to `text-40`; `rounded-control`, `rounded-card`, `rounded-pill`; `shadow-subtle`, `shadow-pop`; `duration-fast`, `duration-base`; `max-w-content`.
+- `frontend/app/globals.css` defines `--qp-*` CSS variables in `:root` (light) and `:root[data-theme="dark"]`. Colours are RGB channels (`--qp-bg: 250 250 249`) so Tailwind opacity modifiers work (`bg-brand/10`).
+- `frontend/tailwind.config.ts` maps them to class names: `bg`, `surface`, `raised`, `line`, `line-strong`, `fg`, `muted`, `brand` (`DEFAULT`, `hover`, `ink`), `positive`, `negative`, `warn`; font sizes `text-12` to `text-40`; `rounded-control`, `rounded-card`, `rounded-pill`; `shadow-subtle`, `shadow-pop`; `duration-fast`, `duration-base`; `max-w-content`.
 
 Utilities in `globals.css`: `.num` (mono, tabular figures) for every number, `.ease-out-expo` for transitions. Focus is a 2 px accent outline with a 2 px offset on every interactive element.
 
-## Contrast (WCAG 2.2 AA)
+## Contrast (WCAG 2.2 AA, both themes)
 
-`frontend/lib/contrast.test.ts` reads the tokens from `globals.css` and fails the build if any pair drops below the threshold:
+`frontend/lib/contrast.test.ts` reads both token blocks from `globals.css` and fails the build if any pair drops below the threshold:
 
 | Pair | Minimum |
 | --- | --- |
 | text and muted on bg, surface, raised | 4.5:1 |
-| accent and status colours on each surface and on their own 10% badge tint | 4.5:1 |
+| accent, positive, negative and warn on bg, surface, raised | 4.5:1 |
 | accent-ink on accent and accent-hover (primary button) | 4.5:1 |
-| chart marks (Okabe–Ito, effect, axis) on surface | 3:1 (non-text) |
+| chart marks (grounded, ungrounded, outcomes, effect, axis) and the focus ring on bg and surface | 3:1 (non-text) |
 
-`frontend/qa/capture-lab.mjs` also runs axe-core (WCAG 2.0–2.2 A/AA plus best practice) on `/`, `/research` and `/lab` at 1440 and 390 px.
+Coloured badges have a tinted border and coloured text but no fill. A 6% tint put light-theme positive text on its badge below 4.5:1, so the test also checks that no coloured badge tone sets a background.
+
+`frontend/qa/capture-lab.mjs` captures `/`, `/research` (offline) and `/lab` at 1440 and 390 px in both themes and runs axe-core (WCAG 2.0–2.2 A/AA plus best practice) on each.
 
 ## Charts
 
-- Grounded is `#56B4E9` with a circle marker and a solid line; ungrounded is `#E69F00` with a square marker and a dashed line. The shape and dash keep the arms distinct without colour.
-- Forest plot: filled marker and an "Effect" badge when the 95% CI excludes 0, hollow marker and "No clear effect" otherwise. The zero line is dashed. Each row is focusable and has a tooltip with arm rates, the difference, the CI and n.
-- Charts are hand-built SVG and HTML; there is no chart library.
+- Grounded is the accent blue with a circle marker and a solid line; ungrounded is neutral grey with a square marker and a dashed line. The two greys and blues also differ in lightness, but the shape and dash are what keep the arms distinct without colour; a DOM test checks the marker shapes and the legend dash.
+- Forest plot: filled marker and a coloured verdict badge (positive when grounding helps, negative when it hurts) when the 95% CI excludes 0; hollow marker and a neutral "No clear effect" badge otherwise. The zero line is dashed. Each row is focusable and has a tooltip with arm rates, the difference, the CI and n.
+- Cycle outcomes: ok is a neutral mark, format errors are warn, infrastructure losses are negative, excluded is grey; segments are separated by a 1 px gap.
+- Charts are hand-built SVG and HTML; there is no chart library. SVG colours use the same CSS variables, so charts switch with the theme.
 
 ## Components (`frontend/components/ui/`)
 
@@ -78,9 +101,9 @@ Utilities in `globals.css`: `.num` (mono, tabular figures) for every number, `.e
 | --- | --- |
 | `Card` | Surface container: 1 px border, 12 px radius, subtle shadow |
 | `StatTile` | Label, big number, delta chip (pp and 95% CI), verdict, optional `Sparkline`, footnote |
-| `SegmentedControl` | Single choice with radio-group semantics; Tab enters, arrow keys and Home/End move |
+| `SegmentedControl` | Single choice with radio-group semantics; Tab enters, arrow keys and Home/End move; the selected segment uses the accent |
 | `Tooltip` | Hover or focus opens, Escape or blur closes; the trigger gets `aria-describedby` |
-| `Badge`, `Dot` | Status labels in a tone |
+| `Badge`, `Dot` | Status labels: neutral, accent, positive, negative or warn |
 | `Callout` | Inline info, warn, error or success message with an icon |
 | `EmptyState`, `ErrorState` | Calm states with an explanation and next actions |
 | `Skeleton` | Loading placeholders; pulse, static under reduced motion |
@@ -88,6 +111,6 @@ Utilities in `globals.css`: `.num` (mono, tabular figures) for every number, `.e
 | `CodeBlock` | Commands with a copy button; keyboard-scrollable |
 | `Button`, `ButtonLink` | Primary (accent), secondary and ghost |
 
-Shell (`frontend/components/shell/AppShell.tsx`): skip link, left rail with icons and labels at `md` and up, a bottom bar on mobile, a sticky top bar with the page title and the data-source chip. The chip dot is green only when a live API answered; static snapshot, checking and offline are grey.
+Shell (`frontend/components/shell/AppShell.tsx`): skip link, left rail with the wordmark, icons and labels at `md` and up, a bottom bar on mobile, a sticky top bar with the page title (the wordmark on mobile), the data-source chip and the theme toggle. The chip dot is positive green only when a live API answered; static snapshot, checking and offline are grey.
 
 Lab-specific parts live in `frontend/components/lab/` (forest plot, trend chart, outcome bars, audit gap bars, twin-test diagram, sortable twin table, sticky section nav).

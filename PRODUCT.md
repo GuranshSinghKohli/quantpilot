@@ -37,7 +37,7 @@ Removed from this product: personal portfolio / holdings, broker sync, daily bri
 
 ## Brand Commitments
 
-Product name is "QuantPilot." The overview, research and Eval Lab pages use a calm technical bench (see DESIGN.md): neutral dark surfaces, one muted green accent for primary actions and focus, Inter for UI, JetBrains Mono for numbers, Okabe–Ito colours in charts. The pixel wordmark stays for the logo only. Legacy pages (`/investigate`, `/dashboard`, `/companies`, `/investigations`) still use the older Cyberpunk desk styling.
+Product name is "QuantPilot." The overview, research and Eval Lab pages use a calm technical bench (see DESIGN.md): light by default with a dark theme toggle, neutral surfaces, one blue accent for primary buttons, links, focus and the selected toggle, Inter for UI and the wordmark, JetBrains Mono for numbers and code. No glow, neon, scanlines, pixel fonts or mascot. Legacy pages (`/investigate`, `/dashboard`, `/companies`, `/investigations`) keep their layout but use the same tokens and fonts.
 
 ## Product Principles
 

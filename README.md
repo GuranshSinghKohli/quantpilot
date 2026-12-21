@@ -142,26 +142,26 @@ Research page: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm i
 
 ## Frontend
 
-![Overview page: pitch, headline result card, research agent and Eval Lab cards, architecture lanes and tech stack](./docs/img/overview-desktop.png)
+![Overview page: pitch, headline result card, research agent and Eval Lab cards, architecture lanes and tech stack](./docs/img/overview-desktop-light.png)
 
-Three pages share one shell (left rail, bottom bar on mobile, a data-source chip in the top bar):
+Three pages share one shell (left rail, bottom bar on mobile, a data-source chip and a light/dark theme toggle in the top bar). The light theme is the default; with no saved choice the page follows `prefers-color-scheme`.
 
 - `/` Overview: the headline result computed from the snapshot, links to the research agent and the Eval Lab, the two-lane architecture and the stack split into shipped and not shipped.
 - `/research`: the LangGraph research agent. It checks `GET /health` first; with no backend it shows the commands to start one and disables submit instead of failing on submit.
 - `/lab`: the eval-v3 results.
 
-![Eval Lab /lab page: question, answer, cost, KPI tiles, forest plot with tooltips, daily trend, cycle outcomes, self-audit, twin-test diagram and twin table](./docs/img/lab-desktop.png)
+![Eval Lab /lab page: question, answer, cost, KPI tiles, forest plot with tooltips, daily trend, cycle outcomes, self-audit, twin-test diagram and twin table](./docs/img/lab-desktop-light.png)
 
 `/lab` asks whether knowledge-graph grounding reduces hallucination and answers from the data: gpt-4o-mini tiles with daily sparklines, a forest plot of every paired difference with 95% CIs (all pairs or per model; hover or focus a row for arm rates, CI and n), daily per-arm trends, cycle outcomes (ok, format errors, infrastructure losses), the validity self-audit as before/after bars, a diagram of the twin test, a sortable twin table and the caveats. Every number comes from [`frontend/public/data/lab/eval-v3.json`](./frontend/public/data/lab/eval-v3.json), an aggregate-only snapshot (no news text, prices or ticker rows; a test enforces this). P&L appears only in the twin table, labelled descriptive with no CI.
 
-![Research page offline: the backend commands, a disabled submit and a link to the Eval Lab](./docs/img/research-desktop.png)
+![Research page offline: the backend commands, a disabled submit and a link to the Eval Lab](./docs/img/research-desktop-light.png)
 
-Mobile (390 px): [overview](./docs/img/overview-mobile.png), [lab](./docs/img/lab-mobile.png), [research](./docs/img/research-mobile.png). Design tokens and components: [DESIGN.md](./DESIGN.md).
+Dark theme: [overview](./docs/img/overview-desktop-dark.png), [lab](./docs/img/lab-desktop-dark.png), [research](./docs/img/research-desktop-dark.png). Mobile (390 px), light: [overview](./docs/img/overview-mobile-light.png), [lab](./docs/img/lab-mobile-light.png), [research](./docs/img/research-mobile-light.png); dark: [overview](./docs/img/overview-mobile-dark.png), [lab](./docs/img/lab-mobile-dark.png), [research](./docs/img/research-mobile-dark.png). Design tokens and components: [DESIGN.md](./DESIGN.md).
 
 ```bash
 cd frontend && npm install && npm run dev    # http://localhost:3000/lab, reads the committed snapshot; no backend needed
-npm test                                     # formatters, WCAG contrast of the tokens, DOM tests (toggles, tooltips, offline state)
-node qa/capture-lab.mjs                      # with `next start -p 3118`: screenshots to docs/img + axe WCAG 2.2 AA scan
+npm test                                     # formatters, WCAG contrast of both themes, DOM tests (toggles, tooltips, offline state)
+node qa/capture-lab.mjs                      # with `next start -p 3118`: screenshots to docs/img in both themes + axe WCAG 2.2 AA scan
 
 # Live mode: the page fetches GET /api/league/lab/eval-v3/snapshot and falls back to the snapshot with a notice
 NEXT_PUBLIC_LAB_SOURCE=api NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm run dev

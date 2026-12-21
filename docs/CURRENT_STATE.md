@@ -65,7 +65,7 @@ Properties that matter for the target architecture:
 
 | Layer | In repo today | Spec target |
 |---|---|---|
-| Frontend | Next.js 14, TypeScript, Tailwind, GSAP, Lenis, Three/Vanta | Next.js, TypeScript, Tailwind ✅ |
+| Frontend | Next.js 14, TypeScript, Tailwind, GSAP, Lenis | Next.js, TypeScript, Tailwind ✅ |
 | API | FastAPI 0.128, Pydantic 2, uvicorn | FastAPI ✅ |
 | Language runtime | **Python 3.9 local venv, 3.11 in Docker and CI** | — (mismatch) |
 | Primary DB | SQLite default, PostgreSQL 16 in compose | PostgreSQL ✅ (partial) |
