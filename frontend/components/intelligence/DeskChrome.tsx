@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import AppHeader from "@/components/AppHeader";
 import AppRail from "@/components/AppRail";
-import CornerMascot from "@/components/motion/CornerMascot";
 import MotionProvider from "@/components/motion/MotionProvider";
 import PageEnter from "@/components/motion/PageEnter";
 import { checkApiHealth } from "@/lib/api";
@@ -44,7 +43,6 @@ export default function DeskChrome({
           </main>
         </div>
       </PageEnter>
-      <CornerMascot />
     </MotionProvider>
   );
 }

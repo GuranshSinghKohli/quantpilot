@@ -46,7 +46,7 @@ export default function AppRail({
                   ? pathname === "/lab"
                   : false;
           const className = cn(
-            "whitespace-nowrap px-3 py-2.5 font-mono text-[0.6875rem] uppercase tracking-osd",
+            "whitespace-nowrap px-3 py-2.5 font-mono text-[0.6875rem]",
             "hover:bg-caution/10 hover:text-caution hover:shadow-neon",
             active ? "text-caution" : "text-readout",
             i > 0 && "border-l border-hud"

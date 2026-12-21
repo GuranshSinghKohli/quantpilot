@@ -83,7 +83,7 @@ export default function EvidenceList({
                     href={item.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-3 inline-flex items-center gap-1 font-mono text-sm uppercase tracking-osd text-caution hover:underline"
+                    className="mt-3 inline-flex items-center gap-1 font-mono text-sm text-caution hover:underline"
                   >
                     View source
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden />

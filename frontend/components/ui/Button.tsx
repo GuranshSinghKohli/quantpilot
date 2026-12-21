@@ -10,8 +10,8 @@ const BASE =
 
 const VARIANT: Record<Variant, string> = {
   primary: "bg-brand text-brand-ink hover:bg-brand-hover disabled:hover:bg-brand",
-  secondary: "border border-line-strong bg-raised text-fg hover:border-white/25 hover:bg-white/[0.06]",
-  ghost: "text-muted hover:bg-white/[0.05] hover:text-fg",
+  secondary: "border border-line-strong bg-surface text-fg shadow-subtle hover:bg-raised",
+  ghost: "text-muted hover:bg-raised hover:text-fg",
 };
 
 export function buttonClass(variant: Variant = "secondary", className?: string) {

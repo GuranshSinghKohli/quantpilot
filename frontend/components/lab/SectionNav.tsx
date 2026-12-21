@@ -48,7 +48,7 @@ export default function SectionNav() {
               onClick={() => setActive(section.id)}
               className={cn(
                 "inline-flex min-h-8 items-center whitespace-nowrap rounded-[8px] px-3 text-14 transition-colors duration-fast ease-out-expo",
-                active === section.id ? "bg-raised font-medium text-fg ring-1 ring-inset ring-white/10" : "text-muted hover:text-fg"
+                active === section.id ? "bg-raised font-medium text-fg ring-1 ring-inset ring-line" : "text-muted hover:text-fg"
               )}
             >
               {section.label}

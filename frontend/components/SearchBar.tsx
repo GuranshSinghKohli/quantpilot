@@ -107,8 +107,8 @@ export default function SearchBar({
             aria-describedby={error ? `${groupId}-error` : undefined}
             className={cn(
               "min-w-0 flex-1 bg-transparent outline-none",
-              "font-mono text-base uppercase tracking-wide text-caution",
-              "placeholder:normal-case placeholder:tracking-wide placeholder:text-readout disabled:opacity-50"
+              "font-mono text-base text-caution",
+              "placeholder:normal-case placeholder:text-readout disabled:opacity-50"
             )}
           />
           <kbd className="osd-label hidden shrink-0 border border-hud px-1.5 py-0.5 lg:block">
@@ -139,7 +139,7 @@ export default function SearchBar({
             }}
             disabled={locked}
             title="Run the long-form research report instead of opening a case"
-            className="cyber-chamfer-sm hidden shrink-0 border border-hud px-3 font-mono text-sm uppercase tracking-osd text-readout hover:border-magenta hover:text-magenta hover:shadow-magenta disabled:opacity-50 sm:block"
+            className="cyber-chamfer-sm hidden shrink-0 border border-hud px-3 font-mono text-sm text-readout hover:border-magenta hover:text-magenta hover:shadow-magenta disabled:opacity-50 sm:block"
           >
             Full report
           </button>
@@ -150,7 +150,7 @@ export default function SearchBar({
         <p
           id={`${groupId}-error`}
           role="alert"
-          className="mt-1.5 font-mono text-[0.6875rem] uppercase tracking-wide text-down"
+          className="mt-1.5 font-mono text-[0.6875rem] text-down"
         >
           {error}
         </p>

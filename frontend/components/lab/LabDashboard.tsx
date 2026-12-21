@@ -45,7 +45,7 @@ import TwinTestDiagram from "./TwinTestDiagram";
 
 const ALL = "all";
 
-const DELTA_TONE = { better: "success", worse: "warn", unclear: "neutral", changed: "info" } as const;
+const DELTA_TONE = { better: "positive", worse: "negative", unclear: "neutral", changed: "neutral" } as const;
 
 function Hero({ snapshot }: { snapshot: LabSnapshot }) {
   const { meta } = snapshot;
@@ -66,8 +66,8 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
         {headline.cut ? (
           <>
             For {headline.name}, yes: grounding cut hallucinated sells from{" "}
-            <span className="num" style={{ color: ARM_COLOR.ungrounded }}>{pct(headline.from)}</span> to{" "}
-            <span className="num" style={{ color: ARM_COLOR.grounded }}>{pct(headline.to)}</span> of trades
+            <span className="num inline-flex items-center gap-1.5 font-medium"><ArmSwatch arm="ungrounded" />{pct(headline.from)}</span> to{" "}
+            <span className="num inline-flex items-center gap-1.5 font-medium"><ArmSwatch arm="grounded" />{pct(headline.to)}</span> of trades
             {headline.relative != null && <>, about {pct(Math.abs(headline.relative), 0)} fewer</>}.
           </>
         ) : (
@@ -339,7 +339,7 @@ export default function LabDashboard({
             Method, full results and limitations:{" "}
             <a
               href={EVAL_RESULTS_URL}
-              className="inline-flex items-center gap-1 rounded-[4px] text-fg underline decoration-white/30 underline-offset-4 hover:decoration-fg"
+              className="inline-flex items-center gap-1 rounded-[4px] text-brand underline decoration-brand/40 underline-offset-4 hover:decoration-brand"
             >
               docs/EVAL_RESULTS.md
               <ExternalLink aria-hidden className="h-3.5 w-3.5" />

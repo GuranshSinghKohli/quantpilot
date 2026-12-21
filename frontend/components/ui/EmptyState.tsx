@@ -28,7 +28,7 @@ export function EmptyState({
         <span
           className={cn(
             "mb-4 inline-flex h-10 w-10 items-center justify-center rounded-control border border-line bg-raised",
-            tone === "error" ? "text-danger" : "text-muted"
+            tone === "error" ? "text-negative" : "text-muted"
           )}
         >
           <Icon aria-hidden className="h-5 w-5" strokeWidth={1.75} />

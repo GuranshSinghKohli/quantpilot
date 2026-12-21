@@ -135,7 +135,7 @@ export default function ReportDisplay({ analysis }: ReportDisplayProps) {
       )}
 
       <div className="mt-6 rounded-xl border border-accent/30 bg-accent/5 p-5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-accent">
+        <h3 className="text-xs font-semibold text-accent">
           Executive Summary
         </h3>
         <p className="mt-3 leading-relaxed text-readout">
@@ -201,7 +201,7 @@ export default function ReportDisplay({ analysis }: ReportDisplayProps) {
 
       {smartSummary && (
         <div className="mt-4 rounded-xl border border-hud bg-caution-50 px-4 py-4 space-y-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-readout">
+          <p className="text-[11px] font-semibold text-readout">
             Smart summary
           </p>
           <p className="text-base font-medium text-osd">
@@ -219,7 +219,7 @@ export default function ReportDisplay({ analysis }: ReportDisplayProps) {
             ))}
           </ul>
           <p className="text-sm text-osd">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-readout">
+            <span className="text-[11px] font-semibold text-readout">
               Takeaway ·{" "}
             </span>
             {smartSummary.takeaway}

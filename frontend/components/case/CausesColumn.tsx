@@ -138,7 +138,7 @@ export default function CausesColumn({
                     <span
                       data-figures
                       className={cn(
-                        "font-display shrink-0 text-lg font-extrabold leading-none",
+                        "shrink-0 text-lg font-extrabold leading-none",
                         lead ? "text-caution" : "text-readout"
                       )}
                       aria-hidden

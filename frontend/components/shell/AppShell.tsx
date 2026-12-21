@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { GithubMark } from "@/components/ui/GithubMark";
+import ThemeToggle from "./ThemeToggle";
 import { REPO_URL } from "@/lib/stack";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +30,7 @@ function Wordmark({ className }: { className?: string }) {
   return (
     <Link
       href="/"
-      className={cn("rounded-[6px] font-wordmark text-14 font-black uppercase tracking-[0.22em] text-fg", className)}
+      className={cn("rounded-[6px] text-16 font-semibold tracking-[-0.02em] text-fg", className)}
     >
       QuantPilot
     </Link>
@@ -56,8 +57,8 @@ function SideNav() {
                     className={cn(
                       "flex min-h-10 items-center gap-3 rounded-control px-3 text-14 transition-colors duration-fast ease-out-expo",
                       active
-                        ? "bg-raised font-medium text-fg ring-1 ring-inset ring-white/10"
-                        : "text-muted hover:bg-white/[0.04] hover:text-fg"
+                        ? "bg-raised font-medium text-fg ring-1 ring-inset ring-line"
+                        : "text-muted hover:bg-raised hover:text-fg"
                     )}
                   >
                     <Icon aria-hidden className="h-[18px] w-[18px]" strokeWidth={1.75} />
@@ -72,7 +73,7 @@ function SideNav() {
               href={REPO_URL}
               target="_blank"
               rel="noreferrer"
-              className="flex min-h-10 items-center gap-3 rounded-control px-3 text-14 text-muted transition-colors duration-fast hover:bg-white/[0.04] hover:text-fg"
+              className="flex min-h-10 items-center gap-3 rounded-control px-3 text-14 text-muted transition-colors duration-fast hover:bg-raised hover:text-fg"
             >
               <GithubMark className="h-4 w-4" />
               Source on GitHub
@@ -124,7 +125,7 @@ export function SourceChip({ state, label }: { state: SourceState; label: string
         aria-hidden
         className={cn(
           "inline-block h-2 w-2 shrink-0 rounded-pill",
-          state === "live" ? "bg-success" : "bg-muted",
+          state === "live" ? "bg-positive" : "bg-muted",
           state === "checking" && "animate-pulse"
         )}
       />
@@ -152,10 +153,14 @@ export default function AppShell({
       </a>
       <SideNav />
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 border-b border-line bg-bg/85 backdrop-blur">
+        <header className="sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-content items-center gap-4 px-4 sm:px-6 lg:px-8">
-            <p className="truncate text-14 font-semibold text-fg sm:text-16">{title}</p>
-            <div className="ml-auto flex min-w-0 items-center">{source}</div>
+            <Wordmark className="md:hidden" />
+            <p className="hidden truncate text-16 font-semibold text-fg md:block">{title}</p>
+            <div className="ml-auto flex min-w-0 items-center gap-2">
+              {source}
+              <ThemeToggle />
+            </div>
           </div>
         </header>
         <main

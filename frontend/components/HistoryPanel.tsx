@@ -51,7 +51,7 @@ export default function HistoryPanel({
             className="group w-full rounded-xl border border-hud bg-letterbox p-3 text-left transition hover:border-osd hover:bg-caution-50"
           >
             <div className="flex items-center justify-between">
-              <span className="font-display font-semibold text-osd group-hover:text-down">
+              <span className="font-semibold text-osd group-hover:text-down">
                 ${entry.ticker}
               </span>
               <RiskBadge level={entry.risk_level} size="sm" />

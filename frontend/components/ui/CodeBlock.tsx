@@ -25,9 +25,9 @@ export function CodeBlock({ code, label = "Commands", className }: { code: strin
         <button
           type="button"
           onClick={copy}
-          className="inline-flex min-h-8 items-center gap-1.5 rounded-[8px] px-2 text-12 text-muted transition-colors duration-fast hover:bg-white/[0.05] hover:text-fg"
+          className="inline-flex min-h-8 items-center gap-1.5 rounded-[8px] px-2 text-12 text-muted transition-colors duration-fast hover:bg-raised hover:text-fg"
         >
-          {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-success" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
+          {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-positive" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
           {copied ? "Copied" : "Copy"}
         </button>
       </div>

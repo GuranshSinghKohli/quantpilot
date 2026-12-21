@@ -43,7 +43,7 @@ export default function OutcomeBars({ outcomes }: { outcomes: OutcomeEntry[] }) 
                 <span className="num text-12 text-muted">{count(total)} cycles</span>
               </div>
               <div
-                className="flex h-3 w-full gap-px overflow-hidden rounded-pill bg-white/[0.06]"
+                className="flex h-3 w-full gap-px overflow-hidden rounded-pill bg-raised"
                 role="img"
                 aria-label={parts.map((p) => `${p.label} ${count(p.n)} (${pct(total ? p.n / total : null)})`).join(", ")}
               >

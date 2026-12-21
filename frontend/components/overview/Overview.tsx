@@ -7,10 +7,11 @@ import {
   headlineClaim,
   pct,
   pp,
+  verdict,
   type LabSnapshot,
 } from "@/lib/lab";
 import { NOT_SHIPPED, REPO_URL, STACK_CHIPS } from "@/lib/stack";
-import { ArmSwatch } from "@/components/lab/LabParts";
+import { ArmSwatch, VERDICT_TONE } from "@/components/lab/LabParts";
 import { ARM_COLOR } from "@/components/lab/palette";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
@@ -41,10 +42,10 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
             paired session days
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-3">
-            <Badge tone={headline.diff?.excludes_zero ? "info" : "neutral"} dot>
+            <Badge tone={VERDICT_TONE[verdict(headline.diff).tone]} dot>
               {headline.diff?.excludes_zero ? "CI excludes 0" : "CI includes 0"}
             </Badge>
-            <span className="inline-flex items-center gap-1.5 text-14 font-medium text-fg">
+            <span className="inline-flex items-center gap-1.5 text-14 font-medium text-brand">
               See the evidence in the Eval Lab
               <ArrowRight aria-hidden className="h-4 w-4 transition-transform duration-base ease-out-expo group-hover:translate-x-0.5" />
             </span>
@@ -60,7 +61,7 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
                 </span>
                 <span className="num text-fg">{pct(bar.value)}</span>
               </div>
-              <div className="h-3 rounded-pill bg-white/[0.06]">
+              <div className="h-3 rounded-pill bg-raised">
                 <div
                   className="h-full rounded-pill"
                   style={{ width: `${((bar.value ?? 0) / top) * 100}%`, background: ARM_COLOR[bar.arm] }}
@@ -123,7 +124,7 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
             URL. Jobs run through a Postgres outbox and Kafka.
           </p>
           <div className="mt-auto pt-5">
-            <Link href="/research" className="inline-flex items-center gap-1.5 rounded-[6px] text-14 font-medium text-fg hover:underline hover:underline-offset-4">
+            <Link href="/research" className="inline-flex items-center gap-1.5 rounded-[6px] text-14 font-medium text-brand hover:underline hover:underline-offset-4">
               Open Research
               <ArrowRight aria-hidden className="h-4 w-4" />
             </Link>
@@ -135,7 +136,7 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
               <FlaskConical aria-hidden className="h-5 w-5 text-muted" strokeWidth={1.75} />
               Eval Lab
             </h2>
-            <Badge tone="success" dot>
+            <Badge tone="positive" dot>
               Works offline
             </Badge>
           </div>
@@ -145,7 +146,7 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
             candidate paths. Every difference is paired, with a block-bootstrap CI.
           </p>
           <div className="mt-auto pt-5">
-            <Link href="/lab" className="inline-flex items-center gap-1.5 rounded-[6px] text-14 font-medium text-fg hover:underline hover:underline-offset-4">
+            <Link href="/lab" className="inline-flex items-center gap-1.5 rounded-[6px] text-14 font-medium text-brand hover:underline hover:underline-offset-4">
               Open the Eval Lab
               <ArrowRight aria-hidden className="h-4 w-4" />
             </Link>

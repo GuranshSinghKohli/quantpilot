@@ -5,10 +5,10 @@ import { cn } from "@/lib/utils";
 type CalloutTone = "info" | "warn" | "error" | "success";
 
 const TONE: Record<CalloutTone, { box: string; icon: string; Icon: typeof Info }> = {
-  info: { box: "border-info/30 bg-info/[0.07]", icon: "text-info", Icon: Info },
-  warn: { box: "border-warn/30 bg-warn/[0.07]", icon: "text-warn", Icon: TriangleAlert },
-  error: { box: "border-danger/30 bg-danger/[0.07]", icon: "text-danger", Icon: CircleAlert },
-  success: { box: "border-success/30 bg-success/[0.07]", icon: "text-success", Icon: CircleCheck },
+  info: { box: "border-line bg-raised", icon: "text-muted", Icon: Info },
+  warn: { box: "border-warn/30 bg-warn/[0.06]", icon: "text-warn", Icon: TriangleAlert },
+  error: { box: "border-negative/30 bg-negative/[0.06]", icon: "text-negative", Icon: CircleAlert },
+  success: { box: "border-positive/30 bg-positive/[0.06]", icon: "text-positive", Icon: CircleCheck },
 };
 
 export function Callout({
@@ -30,7 +30,7 @@ export function Callout({
       <Icon aria-hidden className={cn("mt-0.5 h-4 w-4 shrink-0", icon)} strokeWidth={2} />
       <div className="min-w-0 space-y-1 leading-relaxed">
         {title && <p className="font-medium text-fg">{title}</p>}
-        {children && <div className="text-fg/85">{children}</div>}
+        {children && <div className="text-fg">{children}</div>}
       </div>
     </div>
   );

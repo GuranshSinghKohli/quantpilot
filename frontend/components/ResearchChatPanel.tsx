@@ -40,7 +40,7 @@ export default function ResearchChatPanel({
 
   return (
     <section className="card-surface p-6">
-      <h3 className="mb-1 text-sm font-semibold uppercase tracking-wider text-readout">
+      <h3 className="mb-1 text-sm font-semibold text-readout">
         Research Chat
       </h3>
       <p className="mb-4 text-xs text-readout">

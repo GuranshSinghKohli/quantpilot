@@ -42,7 +42,7 @@ export function StatTile({
         <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1.5">
           <span
             className={cn(
-              "num inline-flex items-baseline gap-1.5 rounded-pill border border-line-strong bg-white/[0.04] px-2.5 py-0.5 text-14",
+              "num inline-flex items-baseline gap-1.5 rounded-pill border border-line bg-raised px-2.5 py-0.5 text-14",
               TONE_TEXT[delta.tone ?? "neutral"]
             )}
           >

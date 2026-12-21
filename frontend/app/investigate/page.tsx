@@ -448,7 +448,7 @@ export default function Home() {
   return (
     <PageEnter>
       <div className="relative flex min-h-screen flex-col pb-28 sm:pb-32">
-      <p className="border-b border-hud px-3 py-1 font-mono text-[0.6875rem] uppercase tracking-osd text-readout sm:px-4">
+      <p className="border-b border-hud px-3 py-1 font-mono text-[0.6875rem] text-readout sm:px-4">
         <Link href="/" className="text-cyan underline-offset-2 hover:underline">
           Research desk
         </Link>
@@ -558,19 +558,19 @@ export default function Home() {
           <div className="mt-3 flex flex-wrap gap-4 border border-hud px-3 py-3">
             <Link
               href={`/investigations/${activeInvestigationId}`}
-              className="font-mono text-sm uppercase tracking-osd text-caution hover:underline"
+              className="font-mono text-sm text-caution hover:underline"
             >
               Full investigation
             </Link>
             <Link
               href={`/companies/${encodeURIComponent(currentTicker)}`}
-              className="font-mono text-sm uppercase tracking-osd text-readout hover:text-caution"
+              className="font-mono text-sm text-readout hover:text-caution"
             >
               Company intelligence
             </Link>
             <Link
               href="/dashboard"
-              className="font-mono text-sm uppercase tracking-osd text-readout hover:text-caution"
+              className="font-mono text-sm text-readout hover:text-caution"
             >
               Dashboard
             </Link>
@@ -586,7 +586,7 @@ export default function Home() {
           </div>
         )}
 
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
           <HowItWorks />
           <ProjectStack />
         </div>

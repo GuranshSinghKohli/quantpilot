@@ -163,7 +163,7 @@ export default function ResearchDesk({
             <button
               type="submit"
               disabled={disabled}
-              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-control bg-brand px-4 text-14 font-medium text-brand-ink transition-colors duration-fast hover:bg-brand-hover disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-muted"
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-control bg-brand px-4 text-14 font-medium text-brand-ink transition-colors duration-fast hover:bg-brand-hover disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted"
             >
               {busy ? "Running" : "Run research"}
               <CornerDownLeft aria-hidden className="hidden h-4 w-4 sm:block" />
@@ -234,13 +234,12 @@ export default function ResearchDesk({
   );
 }
 
-const TYPE_TONE: Record<string, Tone> = { FACT: "success", OBSERVATION: "info", INFERENCE: "warn" };
-const VERIFY_TONE: Record<string, Tone> = { supported: "success", uncertain: "warn", unsupported: "error", conflicting: "error" };
+const VERIFY_TONE: Record<string, Tone> = { supported: "positive", uncertain: "warn", unsupported: "negative", conflicting: "negative" };
 
 function Stamp({ type, verification }: { type: string; verification: string }) {
   return (
     <div className="flex flex-wrap gap-2">
-      <Badge tone={TYPE_TONE[type] ?? "neutral"}>{type}</Badge>
+      <Badge>{type}</Badge>
       <Badge tone={VERIFY_TONE[verification] ?? "neutral"} dot>
         {verification}
       </Badge>
@@ -263,7 +262,7 @@ function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean
       <Card>
         <p className="text-16 leading-relaxed text-fg">{model.query}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Badge tone={polling ? "info" : model.status === "succeeded" ? "success" : "neutral"} dot>
+          <Badge tone={!polling && model.status === "succeeded" ? "positive" : "neutral"} dot>
             {model.statusLabel}
           </Badge>
           {model.researchId && <span className="num text-12 text-muted">{model.researchId}</span>}
@@ -386,7 +385,7 @@ function Citation({ citation, index }: { citation: CitationView; index: number }
       {citation.href ? (
         <>
           {" "}
-          <a href={citation.href} target="_blank" rel="noreferrer" className="rounded-[4px] text-fg underline decoration-white/30 underline-offset-2 hover:decoration-fg">
+          <a href={citation.href} target="_blank" rel="noreferrer" className="rounded-[4px] text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand">
             Open source
           </a>
         </>

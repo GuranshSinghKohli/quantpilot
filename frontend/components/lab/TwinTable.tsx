@@ -95,7 +95,7 @@ export default function TwinTable({ snapshot }: { snapshot: LabSnapshot }) {
             {rows.map((twin) => {
               const value = pnl.get(twin.name) ?? null;
               return (
-                <tr key={twin.name} className="border-b border-line last:border-b-0 hover:bg-white/[0.02]">
+                <tr key={twin.name} className="border-b border-line last:border-b-0 hover:bg-raised/60">
                   <th scope="row" className="whitespace-nowrap px-3.5 py-2 font-mono text-12 font-normal text-fg">
                     {twin.name}
                   </th>

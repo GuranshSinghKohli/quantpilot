@@ -110,7 +110,7 @@ export function ColumnHeader({
         {aside && <span className="osd-label shrink-0">{aside}</span>}
       </div>
       {brief && (
-        <p className="mt-1.5 text-sm leading-relaxed tracking-wide text-readout">
+        <p className="mt-1.5 text-sm leading-relaxed text-readout">
           {brief}
         </p>
       )}
@@ -169,7 +169,7 @@ export function Stamp({
     <span
       title={title}
       className={cn(
-        "shrink-0 border px-1.5 py-0.5 font-mono text-[0.625rem] uppercase tracking-osd",
+        "shrink-0 border px-1.5 py-0.5 font-mono text-[0.625rem]",
         tone === "caution"
           ? "border-down text-down shadow-magenta"
           : "border-hud text-readout"
@@ -201,11 +201,11 @@ export function HudButton({
       aria-busy={loading || undefined}
       className={cn(
         "relative inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5",
-        "font-mono text-sm font-semibold uppercase tracking-osd",
+        "font-mono text-sm font-semibold",
         "transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-45",
         "cyber-chamfer-sm",
         variant === "primary" &&
-          "cyber-glitch bg-caution text-letterbox hover:brightness-110 hover:shadow-neon-lg",
+          "bg-caution text-letterbox hover:brightness-110 hover:shadow-neon-lg",
         variant === "secondary" &&
           "border-2 border-caution bg-transparent text-caution hover:bg-caution hover:text-letterbox hover:shadow-neon",
         variant === "ghost" &&
@@ -247,7 +247,7 @@ export function WindowBar<T extends string>({
     <div className={cn("w-full min-w-[16rem]", disabled && "opacity-45")}>
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <span className="osd-label">Look back</span>
-        <span className="font-mono text-sm uppercase tracking-wide text-caution">
+        <span className="font-mono text-sm text-caution">
           {active?.hint ?? active?.label}
         </span>
       </div>
@@ -288,7 +288,7 @@ export function WindowBar<T extends string>({
               />
               <span
                 className={cn(
-                  "font-mono text-xs uppercase tracking-osd",
+                  "font-mono text-xs",
                   selected ? "text-caution" : "text-readout"
                 )}
               >
@@ -323,7 +323,7 @@ export function SourceTile({ source }: { source: string }) {
   const tag = source.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase();
   return (
     <span
-      className="flex h-7 w-9 shrink-0 items-center justify-center border border-hud font-mono text-[0.5625rem] tracking-osd text-cyan"
+      className="flex h-7 w-9 shrink-0 items-center justify-center border border-hud font-mono text-[0.5625rem] text-cyan"
       title={source}
     >
       {tag || "SRC"}
@@ -361,7 +361,7 @@ export function NoSignal({
     >
       <p className="osd-header">{title}</p>
       {detail && (
-        <p className="mt-2 max-w-sm text-sm leading-relaxed tracking-wide text-readout">
+        <p className="mt-2 max-w-sm text-sm leading-relaxed text-readout">
           {detail}
         </p>
       )}
@@ -384,7 +384,7 @@ export function Caution({
       role={role}
       className="border border-down bg-caution-50 px-4 py-3 cyber-chamfer-sm"
     >
-      <p className="font-mono text-sm font-semibold uppercase tracking-wide text-down">
+      <p className="font-mono text-sm font-semibold text-down">
         {title}
       </p>
       {children && (

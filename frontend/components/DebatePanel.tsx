@@ -25,7 +25,7 @@ function DebateCase({
   return (
     <Bracketed quiet className="p-4">
       <div className="mb-3 flex items-center justify-between gap-2 border-b border-hud pb-2.5">
-        <h4 className="flex items-center gap-2 font-display text-[0.6875rem] font-bold uppercase tracking-osd text-osd">
+        <h4 className="flex items-center gap-2 text-[0.6875rem] font-bold text-osd">
           <Icon className="h-4 w-4 shrink-0 text-readout" strokeWidth={1.5} aria-hidden />
           {title}
         </h4>

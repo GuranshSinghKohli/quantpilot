@@ -39,7 +39,7 @@ export default function AlertCard({
   return (
     <article className="border border-hud p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="font-display text-lg font-bold uppercase tracking-wide text-osd">
+        <h3 className="text-lg font-bold text-osd">
           {alert.ticker}
         </h3>
         <span className="osd-label">{formatWhen(alert.created_at)}</span>
@@ -60,14 +60,14 @@ export default function AlertCard({
         {alert.investigation_id && (
           <Link
             href={`/investigations/${alert.investigation_id}`}
-            className="font-mono text-sm uppercase tracking-osd text-caution hover:underline"
+            className="font-mono text-sm text-caution hover:underline"
           >
             View investigation
           </Link>
         )}
         <Link
           href={`/companies/${encodeURIComponent(alert.ticker)}`}
-          className="font-mono text-sm uppercase tracking-osd text-readout hover:text-caution"
+          className="font-mono text-sm text-readout hover:text-caution"
         >
           Company
         </Link>

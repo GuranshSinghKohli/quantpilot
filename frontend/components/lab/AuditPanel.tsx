@@ -29,7 +29,7 @@ function GapBars({ arms, stage, gapText }: { arms: AuditArm[]; stage: Stage; gap
               <ArmSwatch arm={arm} size={8} />
               {ARM_LABEL[arm]}
             </span>
-            <div className="h-2.5 rounded-pill bg-white/[0.06]">
+            <div className="h-2.5 rounded-pill bg-raised">
               {value != null && (
                 <div className="h-full rounded-pill" style={{ width: `${value * 100}%`, background: ARM_COLOR[arm] }} />
               )}

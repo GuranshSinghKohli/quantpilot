@@ -1,10 +1,10 @@
 import type { Arm } from "@/lib/lab";
-import { ARM_COLOR } from "./palette";
+import { ARM_COLOR, CHART } from "./palette";
 
-const FG = "#E6E8EB";
-const MUTED = "#8A93A0";
-const BOX = "#181C22";
-const EDGE = "rgba(255,255,255,0.16)";
+const FG = CHART.text;
+const MUTED = CHART.axis;
+const BOX = CHART.raised;
+const EDGE = CHART.edge;
 
 interface BoxSpec {
   x: number;
@@ -21,7 +21,7 @@ function Box({ x, y, w, h, title, lines, arm }: BoxSpec) {
   const textX = x + (arm ? 34 : 16);
   return (
     <g>
-      <rect x={x} y={y} width={w} height={h} rx={10} fill={BOX} stroke={stroke} strokeOpacity={arm ? 0.7 : 1} />
+      <rect x={x} y={y} width={w} height={h} rx={10} fill={BOX} stroke={stroke} strokeWidth={arm ? 1.5 : 1} />
       {arm === "grounded" && <circle cx={x + 19} cy={y + 23} r={6} fill={ARM_COLOR.grounded} />}
       {arm === "ungrounded" && <rect x={x + 13} y={y + 17} width={12} height={12} fill={ARM_COLOR.ungrounded} />}
       <text x={textX} y={y + 28} fill={FG} fontSize={14} fontWeight={600}>

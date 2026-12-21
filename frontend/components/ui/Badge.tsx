@@ -1,33 +1,31 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export type Tone = "neutral" | "accent" | "success" | "warn" | "error" | "info";
+export type Tone = "neutral" | "accent" | "positive" | "negative" | "warn";
 
 export const TONE_TEXT: Record<Tone, string> = {
   neutral: "text-fg",
   accent: "text-brand",
-  success: "text-success",
+  positive: "text-positive",
+  negative: "text-negative",
   warn: "text-warn",
-  error: "text-danger",
-  info: "text-info",
 };
 
-const TONE_SURFACE: Record<Tone, string> = {
-  neutral: "border-line-strong bg-white/[0.04] text-fg",
-  accent: "border-brand/35 bg-brand/10 text-brand",
-  success: "border-success/35 bg-success/10 text-success",
-  warn: "border-warn/35 bg-warn/10 text-warn",
-  error: "border-danger/35 bg-danger/10 text-danger",
-  info: "border-info/35 bg-info/10 text-info",
+/** Coloured tones have no fill: a tint would drop light-theme positive and warn text below 4.5:1. */
+export const TONE_SURFACE: Record<Tone, string> = {
+  neutral: "border-line-strong bg-raised text-fg",
+  accent: "border-brand/40 text-brand",
+  positive: "border-positive/40 text-positive",
+  negative: "border-negative/40 text-negative",
+  warn: "border-warn/40 text-warn",
 };
 
 const TONE_DOT: Record<Tone, string> = {
   neutral: "bg-muted",
   accent: "bg-brand",
-  success: "bg-success",
+  positive: "bg-positive",
+  negative: "bg-negative",
   warn: "bg-warn",
-  error: "bg-danger",
-  info: "bg-info",
 };
 
 export function Dot({ tone = "neutral", className }: { tone?: Tone; className?: string }) {

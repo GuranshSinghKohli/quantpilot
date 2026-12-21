@@ -59,7 +59,7 @@ export default function QuoteStats({
 }) {
   if (!quote) {
     return (
-      <p className={cn("font-mono text-xs uppercase tracking-osd text-readout", className)}>
+      <p className={cn("font-mono text-xs text-readout", className)}>
         Quote uplink pending
       </p>
     );
@@ -85,7 +85,7 @@ export default function QuoteStats({
 
       {pos != null && (
         <div className="mb-3">
-          <div className="mb-1 flex justify-between font-mono text-[0.6875rem] uppercase tracking-osd text-readout">
+          <div className="mb-1 flex justify-between font-mono text-[0.6875rem] text-readout">
             <span>52W {money(low)}</span>
             <span>{money(high)}</span>
           </div>

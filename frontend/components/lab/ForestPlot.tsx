@@ -8,13 +8,14 @@ import {
   modelLabel,
   pct,
   pp,
+  verdict,
   type LabSnapshot,
   type PairedScope,
 } from "@/lib/lab";
 import { Badge } from "@/components/ui/Badge";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/utils";
-import { ArmSwatch } from "./LabParts";
+import { ArmSwatch, VERDICT_TONE } from "./LabParts";
 import { CHART } from "./palette";
 
 function position(value: number, bound: number): number {
@@ -166,8 +167,8 @@ export default function ForestPlot({
                       className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-pill border-2 transition-all duration-base ease-out-expo"
                       style={{
                         left: `${position(item.estimate ?? 0, bound)}%`,
-                        borderColor: effect ? CHART.effect : "#E6E8EB",
-                        background: effect ? CHART.effect : "rgb(18 21 26)",
+                        borderColor: effect ? CHART.effect : CHART.noEffect,
+                        background: effect ? CHART.effect : CHART.surface,
                       }}
                     />
                   )}
@@ -177,7 +178,7 @@ export default function ForestPlot({
                 <p className="num text-right text-14 text-fg">
                   {pp(item.estimate)} <span className="text-12 text-muted">{ciPp(item.ci_low, item.ci_high)}</span>
                 </p>
-                <Badge tone={effect ? "info" : "neutral"}>
+                <Badge tone={effect ? VERDICT_TONE[verdict(item).tone] : "neutral"}>
                   <EffectMarker effect={effect} />
                   {effect ? "Effect" : "No clear effect"}
                 </Badge>

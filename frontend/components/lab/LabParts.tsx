@@ -47,11 +47,11 @@ export function ArmLegend({ dashed = false }: { dashed?: boolean }) {
   );
 }
 
-const VERDICT_TONE: Record<Verdict["tone"], Tone> = {
-  better: "success",
-  worse: "warn",
+export const VERDICT_TONE: Record<Verdict["tone"], Tone> = {
+  better: "positive",
+  worse: "negative",
   unclear: "neutral",
-  changed: "info",
+  changed: "neutral",
 };
 
 export function VerdictChip({ verdict }: { verdict: Verdict }) {

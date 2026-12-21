@@ -79,13 +79,13 @@ export default function InvestigationPage() {
             <div className="mt-3 flex flex-wrap gap-3">
               <Link
                 href={`/companies/${encodeURIComponent(detail.ticker)}`}
-                className="font-mono text-sm uppercase tracking-osd text-caution hover:underline"
+                className="font-mono text-sm text-caution hover:underline"
               >
                 Company intelligence
               </Link>
               <Link
                 href="/dashboard"
-                className="font-mono text-sm uppercase tracking-osd text-readout hover:text-caution"
+                className="font-mono text-sm text-readout hover:text-caution"
               >
                 Dashboard
               </Link>

@@ -45,7 +45,7 @@ export function Sparkline({
       className="block w-full"
       style={{ height }}
     >
-      <line x1="0" x2="100" y1={height - 2} y2={height - 2} stroke="rgba(255,255,255,0.08)" vectorEffect="non-scaling-stroke" />
+      <line x1="0" x2="100" y1={height - 2} y2={height - 2} stroke="rgb(var(--qp-border))" vectorEffect="non-scaling-stroke" />
       {series.map((s, index) => (
         <path
           key={index}

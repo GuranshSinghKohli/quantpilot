@@ -47,7 +47,7 @@ export default function SECFilingsPanel({
     <div className="card-surface p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-amber-400/90">
+          <h3 className="text-sm font-semibold text-amber-400/90">
             SEC Filings
           </h3>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-readout">
@@ -65,7 +65,7 @@ export default function SECFilingsPanel({
 
       {secOutput && (
         <div className="mt-4 rounded-lg border border-hud bg-letterbox p-4">
-          <p className="text-xs font-medium uppercase text-readout">
+          <p className="text-xs font-medium text-readout">
             AI filing analysis
           </p>
           <p className="mt-2 text-sm leading-relaxed text-readout">
@@ -84,7 +84,7 @@ export default function SECFilingsPanel({
       )}
 
       <div className="mt-4">
-        <p className="text-xs font-medium uppercase text-readout">
+        <p className="text-xs font-medium text-readout">
           Recent filings (EDGAR)
         </p>
 

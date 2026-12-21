@@ -125,7 +125,7 @@ export default function CitationsPanel({
                   strokeWidth={1.5}
                   aria-hidden
                 />
-                <span className="truncate font-display text-[0.6875rem] font-bold uppercase tracking-osd text-osd">
+                <span className="truncate text-[0.6875rem] font-bold text-osd">
                   {source.name}
                 </span>
               </div>

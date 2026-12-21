@@ -178,7 +178,7 @@ export default function CaseHistory({
                     <span className="flex items-baseline justify-between gap-2">
                       <span
                         className={cn(
-                          "font-display text-xs font-bold uppercase tracking-osd",
+                          "text-xs font-bold",
                           active ? "text-caution" : "text-osd"
                         )}
                       >

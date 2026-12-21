@@ -39,7 +39,7 @@ export function SegmentedControl<T extends string>({
       <div
         role="radiogroup"
         aria-label={label}
-        className="inline-flex gap-0.5 rounded-control border border-line bg-bg p-0.5"
+        className="inline-flex gap-0.5 rounded-control border border-line bg-raised p-0.5"
       >
         {options.map((option, index) => {
           const checked = option.value === value;
@@ -58,8 +58,8 @@ export function SegmentedControl<T extends string>({
               className={cn(
                 "min-h-8 whitespace-nowrap rounded-[8px] px-3 text-14 transition-colors duration-fast ease-out-expo",
                 checked
-                  ? "bg-raised font-medium text-fg shadow-subtle ring-1 ring-inset ring-white/10"
-                  : "text-muted hover:bg-white/[0.04] hover:text-fg"
+                  ? "bg-surface font-medium text-brand shadow-subtle ring-1 ring-inset ring-brand/40"
+                  : "text-muted hover:bg-surface/60 hover:text-fg"
               )}
             >
               {option.label}

@@ -32,7 +32,7 @@ export default function EditionMarquee({
             type="button"
             onClick={() => onPick?.(ticker)}
             className={cn(
-              "shrink-0 border-r border-hud px-5 py-2 font-mono text-sm uppercase tracking-osd text-cyan",
+              "shrink-0 border-r border-hud px-5 py-2 font-mono text-sm text-cyan",
               "hover:bg-caution hover:text-letterbox hover:shadow-neon"
             )}
           >
