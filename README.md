@@ -63,7 +63,7 @@ The league decision cycle is plain Python, not LangGraph: gather context → pro
 | Graph | Neo4j 5.26 (projection of Postgres entities and relationships) |
 | Agents | LangGraph 0.6 research graph; league agents call `openai/gpt-4o-mini` and Mistral Small 24B via OpenRouter, or Ollama locally |
 | Simulation | XNYS calendar (`exchange-calendars`), next-bar fills, deterministic risk engine |
-| API / UI | FastAPI 0.128, Next.js 14 + TypeScript + Tailwind research desk |
+| API / UI | FastAPI 0.128, Next.js 14 + TypeScript + Tailwind: overview, research page and Eval Lab |
 | Infra | Docker Compose profiles, Terraform for an AWS staging layout (`infra/terraform`), Prometheus `/metrics` |
 | Quality | pytest, Hypothesis property tests for money code, GitHub Actions CI |
 
@@ -82,7 +82,7 @@ backend/alembic_league/  league schema migrations (0001 frozen; current head 001
 backend/tests/           unit, integration (Postgres), kafka, s3, spark, neo4j tiers; unit/league
 scripts/                 arena runners, backfills, graph seeding, lab summary
 config/                  universe, themes, rosters, LLM prices
-frontend/                Next.js research desk
+frontend/                Next.js app: / overview, /research, /lab
 mcp_server/              MCP tools (stdio)
 evals/                   research-agent evaluation harness
 infra/terraform/         AWS staging layout
@@ -130,7 +130,7 @@ backend/.venv/bin/python scripts/print_lab_summary.py --experiment demo --databa
 
 On an empty test database every slot is `no_news`, so the summary shows zero eligible cycles. The eval-v3 numbers come from `print_lab_summary.py --experiment eval-v3` on a dev database that holds the run; market data and run rows are not committed. Live runs (`scripts/run_arena_batch.py`) need Massive and OpenRouter keys and the seeded graph; see [docs/QUANTPILOT_LEAGUE.md](./docs/QUANTPILOT_LEAGUE.md#11-evaluation-lab).
 
-Research desk: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm install && npm run dev` (port 3000).
+Research page: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm install && npm run dev`, then open http://localhost:3000/research. Without the API, `/research` shows an offline state with these commands; `/` and `/lab` need no backend.
 
 ## How the evaluation works
 
@@ -138,17 +138,30 @@ Research desk: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm i
 2. **Unit:** one attempt-1 proposal (holds included), scored by the same deterministic validator, risk engine and fill simulator on both arms; infra failures are excluded and counted.
 3. **Metrics:** validity on shared checks, hold rate, unsupported-claim rate (shadow graph link for the ungrounded arm), state hallucination (selling a ticker not held), format errors.
 4. **Statistics:** grounded minus ungrounded per session date, percentile block bootstrap over dates (10,000 resamples, fixed seed, 95% CI).
-5. **Run:** eval-v3, 30 XNYS sessions (2026-10-16 to 2026-11-27), T+1 replay, $2.32 of model spend.
+5. **Run:** eval-v3, 30 XNYS sessions (2026-10-16 to 2026-11-27), T+1 replay, at least $2.32 of model spend (190 cycles returned no usage, so their cost is unknown and not in the sum).
 
-## Eval Lab dashboard
+## Frontend
 
-![Eval Lab /lab page: headline, gpt-4o-mini tiles, forest plot of paired differences, daily trend, cycle outcomes, self-audit and twin table](./docs/img/lab-desktop.png)
+![Overview page: pitch, headline result card, research agent and Eval Lab cards, architecture lanes and tech stack](./docs/img/overview-desktop.png)
 
-`/lab` shows the eval-v3 results: the gpt-4o-mini headline and tiles, a forest plot of every paired difference with 95% CIs (all pairs or per model), daily per-arm trends, cycle outcomes (ok, format errors, infrastructure losses), the validity self-audit, the twin table and the caveats. Every number comes from [`frontend/public/data/lab/eval-v3.json`](./frontend/public/data/lab/eval-v3.json), an aggregate-only snapshot (no news text, prices or ticker rows; a test enforces this). P&L appears only in the twin table, labelled descriptive with no CI. Mobile view: [docs/img/lab-mobile.png](./docs/img/lab-mobile.png).
+Three pages share one shell (left rail, bottom bar on mobile, a data-source chip in the top bar):
+
+- `/` Overview: the headline result computed from the snapshot, links to the research agent and the Eval Lab, the two-lane architecture and the stack split into shipped and not shipped.
+- `/research`: the LangGraph research agent. It checks `GET /health` first; with no backend it shows the commands to start one and disables submit instead of failing on submit.
+- `/lab`: the eval-v3 results.
+
+![Eval Lab /lab page: question, answer, cost, KPI tiles, forest plot with tooltips, daily trend, cycle outcomes, self-audit, twin-test diagram and twin table](./docs/img/lab-desktop.png)
+
+`/lab` asks whether knowledge-graph grounding reduces hallucination and answers from the data: gpt-4o-mini tiles with daily sparklines, a forest plot of every paired difference with 95% CIs (all pairs or per model; hover or focus a row for arm rates, CI and n), daily per-arm trends, cycle outcomes (ok, format errors, infrastructure losses), the validity self-audit as before/after bars, a diagram of the twin test, a sortable twin table and the caveats. Every number comes from [`frontend/public/data/lab/eval-v3.json`](./frontend/public/data/lab/eval-v3.json), an aggregate-only snapshot (no news text, prices or ticker rows; a test enforces this). P&L appears only in the twin table, labelled descriptive with no CI.
+
+![Research page offline: the backend commands, a disabled submit and a link to the Eval Lab](./docs/img/research-desktop.png)
+
+Mobile (390 px): [overview](./docs/img/overview-mobile.png), [lab](./docs/img/lab-mobile.png), [research](./docs/img/research-mobile.png). Design tokens and components: [DESIGN.md](./DESIGN.md).
 
 ```bash
 cd frontend && npm install && npm run dev    # http://localhost:3000/lab, reads the committed snapshot; no backend needed
-npm test                                     # lib/lab formatters + the page rendered from the committed snapshot
+npm test                                     # formatters, WCAG contrast of the tokens, DOM tests (toggles, tooltips, offline state)
+node qa/capture-lab.mjs                      # with `next start -p 3118`: screenshots to docs/img + axe WCAG 2.2 AA scan
 
 # Live mode: the page fetches GET /api/league/lab/eval-v3/snapshot and falls back to the snapshot with a notice
 NEXT_PUBLIC_LAB_SOURCE=api NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm run dev

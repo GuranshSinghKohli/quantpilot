@@ -37,7 +37,7 @@ Removed from this product: personal portfolio / holdings, broker sync, daily bri
 
 ## Brand Commitments
 
-Product name is "QuantPilot." Visual world remains the user-pinned Cyberpunk / Glitch desk unless a later design pass changes it.
+Product name is "QuantPilot." The overview, research and Eval Lab pages use a calm technical bench (see DESIGN.md): neutral dark surfaces, one muted green accent for primary actions and focus, Inter for UI, JetBrains Mono for numbers, Okabe–Ito colours in charts. The pixel wordmark stays for the logo only. Legacy pages (`/investigate`, `/dashboard`, `/companies`, `/investigations`) still use the older Cyberpunk desk styling.
 
 ## Product Principles
 
