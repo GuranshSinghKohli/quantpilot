@@ -7,7 +7,6 @@ other database name is refused before a connection, including ``roadsafety``.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -18,6 +17,7 @@ from sqlalchemy.engine.url import make_url
 from sqlalchemy.orm import Session
 
 from app.league.config import LeagueSettings
+from app.league.experiment import require_experiment_id
 from app.league.local_url import LeagueDatabaseRefused, assert_localhost_database_url
 from app.league.cycle import STYLE_DROPS
 from app.league.models import (
@@ -39,16 +39,6 @@ from app.league.roster import RosterRow
 ARENA_LEAGUE = "quantpilot-arena"
 _SHADOW = ("linked", "unlinked", "unknown")
 _NY = ZoneInfo("America/New_York")
-_EXPERIMENT_ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
-
-
-def require_experiment_id(value: str) -> str:
-    """One label such as ``local-2026-11-27`` or ``cloud-pilot``. ``legacy`` is the backfill."""
-    if not isinstance(value, str) or _EXPERIMENT_ID.fullmatch(value) is None:
-        raise ValueError(
-            "experiment id must be 1-64 characters: lowercase letters, digits, and hyphens"
-        )
-    return value
 
 
 def arena_database(url: str, *, dry_run: bool) -> str:

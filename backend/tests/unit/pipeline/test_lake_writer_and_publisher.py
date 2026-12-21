@@ -204,13 +204,23 @@ def test_same_event_at_a_different_object_is_a_conflict(env):
     assert record(env, event.event_id).status == S.LANDED.value  # dlq cannot regress landed
 
 
+def _changed_volume(event, published):
+    """Change only the synthetic record's volume, keeping the original envelope."""
+    payload = json.loads(published.value())
+    payload["record"]["volume"] = str(event.record.volume + 1)
+    changed = json.dumps(payload, separators=(",", ":")).encode()
+    assert changed != published.value()
+    assert json.loads(changed)["record"]["volume"] != json.loads(published.value())["record"]["volume"]
+    return raw_message(event, value=changed)
+
+
 @pytest.mark.parametrize(
     "mutate, reason",
     [
         (lambda e, m: raw_message(e, value=b"not json"), "deserialize"),
         (lambda e, m: raw_message(e, value=m.value().replace(b'"schema_version":1', b'"schema_version":99', 1)),
          "unsupported_schema_version"),
-        (lambda e, m: raw_message(e, value=m.value().replace(b'"volume":10000', b'"volume":10001', 1)), "hash_mismatch"),
+        (_changed_volume, "hash_mismatch"),
         (lambda e, m: raw_message(e, key="0" * 64), "envelope_invalid"),
         (lambda e, m: raw_message(e, topic=TOPICS["news"]), "envelope_invalid"),
         (lambda e, m: FakeMessage(TOPICS["market"], 0, 0, None, None), "deserialize"),
