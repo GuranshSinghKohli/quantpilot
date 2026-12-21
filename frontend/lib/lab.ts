@@ -300,6 +300,134 @@ export function niceMax(values: (number | null)[]): number {
   return 1;
 }
 
+export interface HallucinationHeadline {
+  model: string;
+  name: string;
+  from: number | null;
+  to: number | null;
+  relative: number | null;
+  diff: PairedMetric | undefined;
+  /** CI excludes 0 and grounding lowered the rate. */
+  cut: boolean;
+}
+
+/** The headline claim, derived only from the snapshot: hallucinated sells for the headline model. */
+export function hallucinationHeadline(snapshot: LabSnapshot): HallucinationHeadline {
+  const model = headlineModel(snapshot);
+  const from = armEntry(snapshot, model, "ungrounded")?.rates.action_state_hallucination ?? null;
+  const to = armEntry(snapshot, model, "grounded")?.rates.action_state_hallucination ?? null;
+  const diff = pairedMetric(snapshot.paired, model, "action_state_hallucination");
+  return {
+    model,
+    name: modelLabel(model),
+    from,
+    to,
+    relative: relativeChange(from, to),
+    diff,
+    cut: !!diff?.excludes_zero && (diff.estimate ?? 0) < 0,
+  };
+}
+
+/** "Grounding cut gpt-4o-mini's hallucinated sells ~60%", or a neutral line when the CI includes 0. */
+export function headlineClaim(headline: HallucinationHeadline): string {
+  if (headline.cut && headline.relative != null) {
+    return `Grounding cut ${headline.name}'s hallucinated sells ~${pct(Math.abs(headline.relative), 0)}`;
+  }
+  if (headline.cut) {
+    return `Grounding cut ${headline.name}'s hallucinated sells by ${pp(Math.abs(headline.diff?.estimate ?? 0))}`;
+  }
+  return `${headline.name}'s hallucinated sells: no clear effect from grounding`;
+}
+
+/** One clause per model for a metric: effect direction when the CI excludes 0, otherwise "no clear effect". */
+export function modelFindings(snapshot: LabSnapshot, metric: string): { model: string; name: string; item: PairedMetric | undefined; text: string }[] {
+  return snapshot.meta.models.map((model) => {
+    const item = pairedMetric(snapshot.paired, model, metric);
+    const name = modelLabel(model);
+    let text = `${name}: not defined`;
+    if (item && item.estimate != null) {
+      text = item.excludes_zero
+        ? `${name}: ${pp(item.estimate)} (CI ${ciPp(item.ci_low, item.ci_high)})`
+        : `${name}: no clear effect (CI ${ciPp(item.ci_low, item.ci_high)})`;
+    }
+    return { model, name, item, text };
+  });
+}
+
+export interface ArmRates {
+  model: string;
+  grounded: number | null;
+  ungrounded: number | null;
+  groundedUnits: number;
+  ungroundedUnits: number;
+}
+
+/** Per-arm rates behind a paired metric, one row per model in the scope. */
+export function armRates(snapshot: LabSnapshot, model: string | null, metric: string): ArmRates[] {
+  const models = model ? [model] : snapshot.meta.models;
+  return models.map((m) => {
+    const g = armEntry(snapshot, m, "grounded");
+    const u = armEntry(snapshot, m, "ungrounded");
+    const units = (entry: ArmEntry | undefined) =>
+      entry ? (metric.startsWith("action_") ? entry.action_units : entry.units) : 0;
+    return {
+      model: m,
+      grounded: g?.rates[metric] ?? null,
+      ungrounded: u?.rates[metric] ?? null,
+      groundedUnits: units(g),
+      ungroundedUnits: units(u),
+    };
+  });
+}
+
+export function dailySeries(snapshot: LabSnapshot, model: string | null, arm: Arm, metric: string): DailySeries | undefined {
+  return snapshot.daily.series.find(
+    (series) => series.metric === metric && series.arm === arm && (series.model ?? null) === model
+  );
+}
+
+export type TwinSortKey = "name" | "model" | "style" | "arm" | "units" | "action_units" | "infra" | "pnl" | `rate:${string}`;
+
+/** Stable sort; null values always sort last. */
+export function sortTwins(
+  twins: TwinEntry[],
+  pnl: Map<string, number | null>,
+  key: TwinSortKey,
+  direction: "asc" | "desc"
+): TwinEntry[] {
+  const value = (twin: TwinEntry): string | number | null => {
+    if (key.startsWith("rate:")) return twin.rates[key.slice(5)] ?? null;
+    if (key === "pnl") return pnl.get(twin.name) ?? null;
+    return twin[key as "name" | "model" | "style" | "arm" | "units" | "action_units" | "infra"];
+  };
+  const sign = direction === "asc" ? 1 : -1;
+  return twins
+    .map((twin, index) => ({ twin, index, v: value(twin) }))
+    .sort((a, b) => {
+      if (a.v == null && b.v == null) return a.index - b.index;
+      if (a.v == null) return 1;
+      if (b.v == null) return -1;
+      const order = typeof a.v === "number" && typeof b.v === "number" ? a.v - b.v : String(a.v).localeCompare(String(b.v));
+      return order === 0 ? a.index - b.index : sign * order;
+    })
+    .map(({ twin }) => twin);
+}
+
+/**
+ * Model spend. cost_usd sums cycles with a reported or priced cost; cycles whose
+ * cost is unknown are stored as NULL and left out, so the sum is a lower bound.
+ */
+export function costLabel(meta: LabSnapshot["meta"]): { text: string; note: string } {
+  const unknown = meta.cost_unknown_cycles;
+  if (unknown > 0) {
+    return {
+      text: `≥ ${usd(meta.cost_usd)}`,
+      note: `${usd(meta.cost_usd)} is the sum over cycles with a reported or list-priced cost. ${count(unknown)} cycles returned no usage, so their cost is unknown and not in the sum: the total is a lower bound.`,
+    };
+  }
+  return { text: usd(meta.cost_usd), note: "Sum of reported or list-priced model cost for every cycle." };
+}
+
 export function isLabSnapshot(value: unknown): value is LabSnapshot {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<LabSnapshot>;

@@ -1,123 +1,169 @@
 "use client";
 
+import { ChevronDown, ExternalLink, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   EVAL_RESULTS_URL,
   TILE_METRICS,
   armEntry,
   ciPp,
+  costLabel,
   count,
+  dailySeries,
   denominatorLabel,
   forestBound,
+  hallucinationHeadline,
   headlineModel,
   metricLabel,
+  modelFindings,
   modelLabel,
-  niceMax,
   pairedMetric,
   pairedScope,
   pct,
   pp,
-  relativeChange,
-  usd,
   verdict,
   type LabSnapshot,
   type LabSource,
 } from "@/lib/lab";
+import { Badge } from "@/components/ui/Badge";
+import { Callout } from "@/components/ui/Callout";
+import { Card } from "@/components/ui/Card";
+import { SectionHeader } from "@/components/ui/SectionHeader";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { Sparkline } from "@/components/ui/Sparkline";
+import { StatTile } from "@/components/ui/StatTile";
+import { Tooltip } from "@/components/ui/Tooltip";
 import AuditPanel from "./AuditPanel";
-import ForestPlot from "./ForestPlot";
-import { ArmLegend, Panel, Segmented, VerdictChip } from "./LabParts";
+import ForestPlot, { ForestLegend } from "./ForestPlot";
+import { ArmLegend, ArmSwatch, VerdictChip } from "./LabParts";
 import OutcomeBars from "./OutcomeBars";
-import { ARM_COLOR, ARM_LABEL, ARMS } from "./palette";
+import { ARM_COLOR } from "./palette";
+import SectionNav from "./SectionNav";
 import TrendChart from "./TrendChart";
 import TwinTable from "./TwinTable";
+import TwinTestDiagram from "./TwinTestDiagram";
 
 const ALL = "all";
 
-function Headline({ snapshot }: { snapshot: LabSnapshot }) {
-  const model = headlineModel(snapshot);
-  const name = modelLabel(model);
-  const grounded = armEntry(snapshot, model, "grounded");
-  const ungrounded = armEntry(snapshot, model, "ungrounded");
-  const sells = pairedMetric(snapshot.paired, model, "action_state_hallucination");
-  const holds = pairedMetric(snapshot.paired, model, "hold_rate");
-  const validity = pairedMetric(snapshot.paired, model, "validity");
-  const from = ungrounded?.rates.action_state_hallucination ?? null;
-  const to = grounded?.rates.action_state_hallucination ?? null;
-  const relative = relativeChange(from, to);
-  const direction = to != null && from != null && to < from ? "cut" : "raised";
-  const clear = sells?.excludes_zero ?? false;
+const DELTA_TONE = { better: "success", worse: "warn", unclear: "neutral", changed: "info" } as const;
+
+function Hero({ snapshot }: { snapshot: LabSnapshot }) {
+  const { meta } = snapshot;
+  const headline = hallucinationHeadline(snapshot);
+  const others = modelFindings(snapshot, "action_state_hallucination").filter((f) => f.model !== headline.model);
+  const cost = costLabel(meta);
+  const facts = [
+    `${count(meta.session_dates.count)} session days`,
+    `${count(meta.cycles)} cycles`,
+    `${count(meta.models.length)} models`,
+  ];
   return (
-    <div className="max-w-5xl">
-      <p className="text-xl leading-snug text-osd sm:text-2xl" data-testid="headline">
-        {clear ? (
+    <header className="space-y-5">
+      <h1 className="max-w-[24ch] text-28 font-semibold text-fg sm:text-40">
+        Does knowledge-graph grounding reduce hallucination?
+      </h1>
+      <p className="max-w-[62ch] text-16 leading-relaxed text-fg sm:text-20 sm:leading-relaxed" data-testid="headline">
+        {headline.cut ? (
           <>
-            Grounding {direction} {name}&apos;s hallucinated sells from{" "}
-            <span style={{ color: ARM_COLOR.ungrounded }}>{pct(from)}</span> to{" "}
-            <span style={{ color: ARM_COLOR.grounded }}>{pct(to)}</span> of trades
-            {relative != null && (
-              <>
-                , about {pct(Math.abs(relative), 0)} {relative < 0 ? "fewer" : "more"}
-              </>
-            )}
-            .
+            For {headline.name}, yes: grounding cut hallucinated sells from{" "}
+            <span className="num" style={{ color: ARM_COLOR.ungrounded }}>{pct(headline.from)}</span> to{" "}
+            <span className="num" style={{ color: ARM_COLOR.grounded }}>{pct(headline.to)}</span> of trades
+            {headline.relative != null && <>, about {pct(Math.abs(headline.relative), 0)} fewer</>}.
           </>
         ) : (
           <>
-            {name}&apos;s hallucinated sells: {pct(from)} ungrounded vs {pct(to)} grounded, with no clear effect.
+            For {headline.name}, no clear effect: hallucinated sells were {pct(headline.from)} ungrounded and{" "}
+            {pct(headline.to)} grounded.
           </>
         )}
       </p>
-      <p className="mt-3 max-w-4xl text-sm leading-relaxed text-lab-muted" data-figures>
-        Paired difference {pp(sells?.estimate)}, 95% CI {ciPp(sells?.ci_low ?? null, sells?.ci_high ?? null)}. Hold
-        rate {pct(ungrounded?.rates.hold_rate)} → {pct(grounded?.rates.hold_rate)} ({pp(holds?.estimate)}). Validity on
-        the same rules {pp(validity?.estimate)}, {verdict(validity).text.toLowerCase()}.
+      <p className="max-w-[80ch] text-14 leading-relaxed text-muted">
+        Paired difference <span className="num text-fg">{pp(headline.diff?.estimate)}</span>, 95% CI{" "}
+        <span className="num text-fg">{ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)}</span>.{" "}
+        {others.map((f) => `${f.text}.`).join(" ")}
       </p>
-    </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-14 text-fg">
+        {facts.map((fact) => (
+          <span key={fact} className="num flex items-center gap-3">
+            {fact}
+            <span aria-hidden className="text-muted">·</span>
+          </span>
+        ))}
+        <Tooltip content={cost.note} side="bottom" align="end">
+          <button
+            type="button"
+            className="num inline-flex min-h-8 items-center gap-1.5 rounded-[6px] underline decoration-muted decoration-dotted underline-offset-4"
+          >
+            {cost.text} model spend
+            <Info aria-hidden className="h-3.5 w-3.5 text-muted" />
+          </button>
+        </Tooltip>
+      </div>
+      <p className="num text-12 text-muted">
+        {meta.experiment_id} · {meta.session_dates.first} → {meta.session_dates.last} · {count(meta.units)} attempt-1
+        units · {count(meta.excluded.infra)} infra cycles excluded
+      </p>
+    </header>
   );
 }
 
-function Tile({ snapshot, metric }: { snapshot: LabSnapshot; metric: string }) {
+function Tiles({ snapshot }: { snapshot: LabSnapshot }) {
   const model = headlineModel(snapshot);
-  const diff = pairedMetric(snapshot.paired, model, metric);
-  const entries = ARMS.map((arm) => ({ arm, entry: armEntry(snapshot, model, arm) }));
-  const top = niceMax(entries.map(({ entry }) => entry?.rates[metric] ?? null));
   return (
-    <article className="bk flex flex-col p-4" data-testid="metric-tile" data-metric={metric}>
-      <h3 className="text-sm font-semibold uppercase tracking-[0.12em] text-osd">{metricLabel(metric)}</h3>
-      <p className="mt-1 text-xs leading-relaxed text-lab-muted">{snapshot.definitions[metric]}</p>
-      <ul className="mt-4 space-y-2">
-        {entries.map(({ arm, entry }) => {
-          const value = entry?.rates[metric] ?? null;
-          return (
-            <li key={arm}>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-xs text-osd">{ARM_LABEL[arm]}</span>
-                <span className="font-mono text-lg text-osd" data-figures>
-                  {pct(value)}
+    <div className="grid gap-4 md:grid-cols-3">
+      {TILE_METRICS.map((metric) => {
+        const grounded = armEntry(snapshot, model, "grounded");
+        const ungrounded = armEntry(snapshot, model, "ungrounded");
+        const diff = pairedMetric(snapshot.paired, model, metric);
+        const v = verdict(diff);
+        const g = dailySeries(snapshot, model, "grounded", metric);
+        const u = dailySeries(snapshot, model, "ungrounded", metric);
+        return (
+          <StatTile
+            key={metric}
+            data-testid="metric-tile"
+            data-metric={metric}
+            label={metricLabel(metric)}
+            description={snapshot.definitions[metric]}
+            value={pct(grounded?.rates[metric])}
+            caption={
+              <span className="flex flex-wrap items-center gap-x-2">
+                <span className="flex items-center gap-1.5">
+                  <ArmSwatch arm="grounded" size={8} /> grounded
                 </span>
-              </div>
-              <div className="mt-1 h-2 bg-hud-deep">
-                {value != null && (
-                  <div className="h-full" style={{ width: `${(value / top) * 100}%`, background: ARM_COLOR[arm] }} />
-                )}
-              </div>
-              <div className="mt-0.5 text-right font-mono text-[0.6875rem] text-lab-muted" data-figures>
-                {denominatorLabel(metric, entry)}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="mt-auto border-t border-hud pt-3">
-        <div className="flex flex-wrap items-baseline gap-x-2" data-figures>
-          <span className="osd-figure text-2xl text-osd">{pp(diff?.estimate)}</span>
-          <span className="font-mono text-xs text-lab-muted">95% CI {ciPp(diff?.ci_low ?? null, diff?.ci_high ?? null)}</span>
-        </div>
-        <div className="mt-2">
-          <VerdictChip verdict={verdict(diff)} />
-        </div>
-      </div>
-    </article>
+                <span>vs</span>
+                <span className="flex items-center gap-1.5">
+                  <ArmSwatch arm="ungrounded" size={8} />
+                  <span className="num text-fg">{pct(ungrounded?.rates[metric])}</span> ungrounded
+                </span>
+              </span>
+            }
+            delta={{
+              value: pp(diff?.estimate),
+              ci: ciPp(diff?.ci_low ?? null, diff?.ci_high ?? null),
+              tone: DELTA_TONE[v.tone],
+              verdict: <VerdictChip verdict={v} />,
+            }}
+            sparkline={
+              g && u ? (
+                <Sparkline
+                  label={`Daily ${metricLabel(metric).toLowerCase()}, grounded and ungrounded, ${snapshot.meta.session_dates.first} to ${snapshot.meta.session_dates.last}`}
+                  series={[
+                    { values: u.points.map((p) => p.value), color: ARM_COLOR.ungrounded, dashed: true },
+                    { values: g.points.map((p) => p.value), color: ARM_COLOR.grounded },
+                  ]}
+                />
+              ) : undefined
+            }
+            footnote={
+              <span className="num">
+                {denominatorLabel(metric, grounded)} grounded · {denominatorLabel(metric, ungrounded)} ungrounded
+              </span>
+            }
+          />
+        );
+      })}
+    </div>
   );
 }
 
@@ -131,148 +177,187 @@ export default function LabDashboard({
   notice?: string | null;
 }) {
   const { meta } = snapshot;
-  const [scope, setScope] = useState<string>(ALL);
+  const [forestModel, setForestModel] = useState<string>(ALL);
+  const [trendModel, setTrendModel] = useState<string>(ALL);
   const [trendMetric, setTrendMetric] = useState<string>(snapshot.daily.metrics[0]);
-  const model = scope === ALL ? null : scope;
   const bound = useMemo(() => forestBound(snapshot.paired), [snapshot.paired]);
-  const forest = pairedScope(snapshot.paired, model) ?? snapshot.paired[0];
+  const forest = pairedScope(snapshot.paired, forestModel === ALL ? null : forestModel) ?? snapshot.paired[0];
   const trend = snapshot.daily.series.filter(
-    (series) => series.metric === trendMetric && (series.model ?? ALL) === (model ?? ALL)
+    (series) => series.metric === trendMetric && (series.model ?? ALL) === trendModel
   );
-  const scopeOptions = [
+  const modelOptions = [
     { value: ALL, label: "All pairs" },
     ...meta.models.map((m) => ({ value: m, label: modelLabel(m) })),
   ];
   const ciLevel = `${Math.round(meta.bootstrap.ci_level * 100)}%`;
+  const headModel = headlineModel(snapshot);
+  const before = pairedMetric(snapshot.audit.paired, headModel, snapshot.audit.before);
+  const after = pairedMetric(snapshot.audit.paired, headModel, snapshot.audit.after);
+  const styles = new Set(snapshot.per_twin.map((twin) => twin.style)).size;
 
   return (
-    <div className="space-y-6" data-testid="lab-dashboard" data-source={source}>
-      <header className="space-y-5 border-b border-hud pb-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <h1 className="osd-figure text-4xl text-osd sm:text-5xl">Eval Lab</h1>
-          <ArmLegend />
-        </div>
-        <Headline snapshot={snapshot} />
-        <dl className="flex flex-wrap gap-x-10 gap-y-3" data-figures>
-          {[
-            ["Experiment", meta.experiment_id],
-            ["Window", `${meta.session_dates.first} → ${meta.session_dates.last}`],
-            ["Sessions", count(meta.session_dates.count)],
-            ["Attempt-1 units", count(meta.units)],
-            ["Cycles", `${count(meta.cycles)} (${count(meta.excluded.infra)} infra excluded)`],
-            ["Twins", `${snapshot.per_twin.length} · ${meta.models.length} models`],
-            ["Model spend", `${usd(meta.cost_usd)} (${count(meta.cost_unknown_cycles)} unpriced cycles)`],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <dt className="osd-label">{label}</dt>
-              <dd className="mt-1 whitespace-nowrap font-mono text-sm text-osd">{value}</dd>
+    <div className="space-y-14" data-testid="lab-dashboard" data-source={source}>
+      <Hero snapshot={snapshot} />
+
+      {notice && (
+        <Callout tone="warn" role="status" title="Showing the committed snapshot">
+          {notice}
+        </Callout>
+      )}
+
+      <div className="space-y-14">
+        <SectionNav />
+
+        <section id="results" className="space-y-5">
+          <SectionHeader
+            anchor="results"
+            title="Results"
+            description={
+              <>
+                {modelLabel(headModel)}, grounded vs ungrounded. Rates are attempt-1 percentages; differences are
+                percentage points (pp) with a {ciLevel} paired block-bootstrap CI over {forest.days} session days.
+              </>
+            }
+            aside={<ArmLegend dashed />}
+          />
+          <Tiles snapshot={snapshot} />
+        </section>
+
+        <section id="forest" className="space-y-5">
+          <SectionHeader
+            anchor="forest"
+            title="Every paired difference"
+            description="Grounded minus ungrounded for the same model, style and risk on the same session day, pooled over the window. Hover or focus a row for the arm rates and n."
+            aside={<SegmentedControl label="Forest plot model" options={modelOptions} value={forestModel} onChange={setForestModel} />}
+          />
+          <Card>
+            <ForestLegend />
+            <div className="mt-5">
+              <ForestPlot snapshot={snapshot} scope={forest} bound={bound} />
             </div>
-          ))}
-        </dl>
-        {notice && (
-          <p role="status" className="border border-[#E69F00] px-3 py-2 text-sm text-[#f2c66b]">
-            {notice}
-          </p>
-        )}
-      </header>
+            <p className="mt-4 text-12 leading-relaxed text-muted">
+              Intervals: {meta.bootstrap.method}, {count(meta.bootstrap.resamples)} resamples, seed {meta.bootstrap.seed}. The axis
+              stays the same across model views.
+            </p>
+          </Card>
+        </section>
 
-      <section aria-label={`${modelLabel(headlineModel(snapshot))}, grounded vs ungrounded`}>
-        <div className="grid gap-4 md:grid-cols-3">
-          {TILE_METRICS.map((metric) => (
-            <Tile key={metric} snapshot={snapshot} metric={metric} />
-          ))}
-        </div>
-        <p className="mt-2 text-xs text-lab-muted">
-          Tiles: {modelLabel(headlineModel(snapshot))}, attempt-1 rates in %, differences in percentage points (pp),{" "}
-          {ciLevel} paired block-bootstrap CI over {forest.days} session dates.
-        </p>
-      </section>
+        <section id="daily" className="space-y-5">
+          <SectionHeader
+            anchor="daily"
+            title="Daily trend"
+            description={`${metricLabel(trendMetric)} per session day (${modelLabel(trendModel === ALL ? null : trendModel)}). Rate = ${snapshot.definitions[trendMetric] ?? trendMetric}.`}
+          />
+          <Card>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <SegmentedControl
+                label="Daily metric"
+                options={snapshot.daily.metrics.map((m) => ({ value: m, label: metricLabel(m) }))}
+                value={trendMetric}
+                onChange={setTrendMetric}
+              />
+              <SegmentedControl label="Daily model" options={modelOptions} value={trendModel} onChange={setTrendModel} />
+            </div>
+            <div className="mb-3">
+              <ArmLegend dashed />
+            </div>
+            <TrendChart series={trend} metric={trendMetric} />
+          </Card>
+        </section>
 
-      <Panel
-        id="forest"
-        title="Every paired difference"
-        brief={
-          <>
-            Grounded minus ungrounded for the same model, style and risk on the same session, pooled over the window.{" "}
-            {meta.bootstrap.method}, {count(meta.bootstrap.resamples)} resamples, seed {meta.bootstrap.seed}, {ciLevel}{" "}
-            CI.
-          </>
-        }
-        aside={<Segmented label="Model" options={scopeOptions} value={scope} onChange={setScope} />}
-      >
-        <ForestPlot scope={forest} bound={bound} definitions={snapshot.definitions} />
-      </Panel>
+        <section id="outcomes" className="space-y-5">
+          <SectionHeader
+            anchor="outcomes"
+            title="Cycle outcomes by model"
+            description="Every replay cycle, counted once. Infrastructure losses (timeouts, rate limits, provider errors) are left out of every rate; a format error is unusable model output on attempt 1."
+          />
+          <Card>
+            <OutcomeBars outcomes={snapshot.outcomes} />
+          </Card>
+        </section>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Panel
-          id="trend"
-          title="Daily trend"
-          brief={`${metricLabel(trendMetric)} per session date (${modelLabel(model)}), rate = ${snapshot.definitions[trendMetric] ?? trendMetric}.`}
-          aside={<ArmLegend dashed />}
-        >
-          <div className="mb-3">
-            <Segmented
-              label="Metric"
-              options={snapshot.daily.metrics.map((m) => ({ value: m, label: metricLabel(m) }))}
-              value={trendMetric}
-              onChange={setTrendMetric}
+        <section id="audit" className="space-y-5">
+          <SectionHeader
+            anchor="audit"
+            title="Self-audit: a validity gap that was not real"
+            description={
+              <>
+                <span className="block">
+                  Before: each arm was scored by its own validator, which put {modelLabel(headModel)}&apos;s validity
+                  gap at <span className="num text-fg">{pp(before?.estimate)}</span> ({verdict(before).text.toLowerCase()}).
+                </span>
+                <span className="block">
+                  After: on the checks both arms share, the gap is <span className="num text-fg">{pp(after?.estimate)}</span>{" "}
+                  ({verdict(after).text.toLowerCase()}).
+                </span>
+              </>
+            }
+          />
+          <Card>
+            <AuditPanel snapshot={snapshot} />
+          </Card>
+        </section>
+
+        <section id="method" className="space-y-5">
+          <SectionHeader
+            anchor="method"
+            title="How the twin test works"
+            description={`Each grounded agent has an ungrounded twin that differs only in grounding. Intervals: ${meta.bootstrap.method}, ${count(meta.bootstrap.resamples)} resamples, seed ${meta.bootstrap.seed}; a CI needs at least ${meta.bootstrap.min_ci_days} days.`}
+          />
+          <Card>
+            <TwinTestDiagram
+              twins={snapshot.per_twin.length}
+              models={meta.models.length}
+              styles={styles}
+              days={meta.session_dates.count}
+              ciLevel={ciLevel}
             />
+          </Card>
+          <div className="space-y-3 pt-2">
+            <h3 className="text-16 font-semibold text-fg">All {snapshot.per_twin.length} twins</h3>
+            <TwinTable snapshot={snapshot} />
           </div>
-          <TrendChart series={trend} metric={trendMetric} />
-        </Panel>
+        </section>
 
-        <Panel
-          id="outcomes"
-          title="Cycle outcomes by model"
-          brief="Every replay cycle, counted once. Infrastructure losses (timeouts, rate limits, provider errors) are left out of every rate; a format error is unusable model output on attempt 1."
-        >
-          <OutcomeBars outcomes={snapshot.outcomes} />
-        </Panel>
+        <section id="caveats" className="space-y-4">
+          <details className="group rounded-card border border-line bg-surface shadow-subtle">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-5 sm:px-6 [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-3 text-20 font-semibold text-fg">
+                Caveats <Badge>{snapshot.caveats.length}</Badge>
+              </span>
+              <ChevronDown aria-hidden className="h-5 w-5 text-muted transition-transform duration-base group-open:rotate-180" />
+            </summary>
+            <ul className="grid gap-x-8 gap-y-3 border-t border-line px-5 py-5 text-14 leading-relaxed text-fg sm:px-6 lg:grid-cols-2">
+              {snapshot.caveats.map((caveat) => (
+                <li key={caveat} className="max-w-[70ch]">
+                  {caveat}
+                </li>
+              ))}
+            </ul>
+          </details>
+          <p className="text-14 text-muted">
+            Method, full results and limitations:{" "}
+            <a
+              href={EVAL_RESULTS_URL}
+              className="inline-flex items-center gap-1 rounded-[4px] text-fg underline decoration-white/30 underline-offset-4 hover:decoration-fg"
+            >
+              docs/EVAL_RESULTS.md
+              <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+            </a>
+            . Paper trading on a T+1 replay; not financial advice.
+          </p>
+        </section>
       </div>
 
-      <Panel
-        id="audit"
-        title="Self-audit: the validity gap that was not real"
-        brief="Validity scored by each arm's own validator (before) and on the checks both arms share (after)."
-      >
-        <AuditPanel snapshot={snapshot} />
-      </Panel>
-
-      <Panel
-        id="twins"
-        title="Twins"
-        brief={`All ${snapshot.per_twin.length} agents, attempt-1 rates over the whole window.`}
-      >
-        <TwinTable snapshot={snapshot} />
-      </Panel>
-
-      <Panel id="caveats" title="Caveats">
-        <ul className="grid gap-x-8 gap-y-2 text-sm leading-relaxed text-osd lg:grid-cols-2">
-          {snapshot.caveats.map((caveat) => (
-            <li key={caveat} className="border-l border-hud pl-3">
-              {caveat}
-            </li>
-          ))}
-        </ul>
-        <p className="mt-5 text-sm text-osd">
-          Method, full results and limitations:{" "}
-          <a
-            href={EVAL_RESULTS_URL}
-            className="text-caution underline decoration-caution/50 underline-offset-4 hover:decoration-caution"
-          >
-            docs/EVAL_RESULTS.md
-          </a>
-          . Paper trading on a T+1 replay; not financial advice.
-        </p>
-      </Panel>
-
-      <footer className="flex flex-wrap gap-x-6 gap-y-1 font-mono text-[0.6875rem] text-lab-muted" data-figures>
+      <footer className="num flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-5 text-12 text-muted">
         <span>source {source === "api" ? "GET /api/league/lab/…/snapshot" : "static snapshot"}</span>
         <span>schema {snapshot.schema}</span>
         <span>generated {meta.generated_at}</span>
         <span>git {meta.git_hash ?? "n/a"}</span>
         <span>data {meta.data_version}</span>
-        <span>view {meta.view} @ league {meta.league_revision}</span>
+        <span>
+          view {meta.view} @ league {meta.league_revision}
+        </span>
         <span>prompts {meta.prompt_versions.map((v) => v.slice(0, 8)).join(", ")}</span>
       </footer>
     </div>

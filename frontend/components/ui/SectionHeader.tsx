@@ -1,0 +1,39 @@
+import { Hash } from "lucide-react";
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+
+/** Section title with a hover/focus anchor link, an optional brief, and a right-hand slot for controls. */
+export function SectionHeader({
+  anchor,
+  title,
+  description,
+  aside,
+  className,
+}: {
+  anchor?: string;
+  title: ReactNode;
+  description?: ReactNode;
+  aside?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex flex-wrap items-end justify-between gap-x-6 gap-y-3", className)}>
+      <div className="min-w-0 max-w-[68ch]">
+        <h2 className="group flex items-center gap-2 text-20 font-semibold text-fg">
+          {title}
+          {anchor && (
+            <a
+              href={`#${anchor}`}
+              aria-label={`Link to this section`}
+              className="rounded-[6px] p-1 text-muted opacity-0 transition-opacity duration-fast hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
+            >
+              <Hash aria-hidden className="h-4 w-4" />
+            </a>
+          )}
+        </h2>
+        {description && <div className="mt-1.5 text-14 leading-relaxed text-muted">{description}</div>}
+      </div>
+      {aside && <div className="flex flex-wrap items-center gap-3">{aside}</div>}
+    </div>
+  );
+}

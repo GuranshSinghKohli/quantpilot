@@ -1,77 +1,128 @@
 "use client";
 
-import { count, modelLabel, pct, signedUsd, type LabSnapshot } from "@/lib/lab";
-import { ARM_COLOR, ARM_LABEL } from "./palette";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  count,
+  metricLabel,
+  modelLabel,
+  pct,
+  signedUsd,
+  sortTwins,
+  type LabSnapshot,
+  type TwinSortKey,
+} from "@/lib/lab";
+import { cn } from "@/lib/utils";
+import { ArmSwatch } from "./LabParts";
+import { ARM_LABEL } from "./palette";
 
-const COLUMNS = [
-  { metric: "hold_rate", label: "Hold rate" },
-  { metric: "action_state_hallucination", label: "Halluc. sells" },
-  { metric: "action_validity", label: "Trade validity" },
-  { metric: "validity", label: "Validity" },
-  { metric: "unsupported_claim_rate", label: "Unsupp. claims" },
-] as const;
+const RATE_COLUMNS = ["hold_rate", "action_state_hallucination", "action_validity", "validity", "unsupported_claim_rate"];
+
+interface Column {
+  key: TwinSortKey;
+  label: string;
+  numeric: boolean;
+  sub?: string;
+}
+
+const COLUMNS: Column[] = [
+  { key: "name", label: "Twin", numeric: false },
+  { key: "model", label: "Model", numeric: false },
+  { key: "style", label: "Style", numeric: false },
+  { key: "arm", label: "Arm", numeric: false },
+  { key: "units", label: "Units", numeric: true },
+  { key: "action_units", label: "Trades", numeric: true },
+  ...RATE_COLUMNS.map((metric) => ({ key: `rate:${metric}` as TwinSortKey, label: metricLabel(metric), numeric: true })),
+  { key: "infra", label: "Infra", numeric: true },
+  { key: "pnl", label: "P&L", sub: "descriptive, no CI", numeric: true },
+];
 
 export default function TwinTable({ snapshot }: { snapshot: LabSnapshot }) {
-  const pnl = new Map(snapshot.pnl.twins.map((twin) => [twin.name, twin]));
+  const [sort, setSort] = useState<{ key: TwinSortKey; dir: "asc" | "desc" } | null>(null);
+  const pnl = useMemo(() => new Map(snapshot.pnl.twins.map((twin) => [twin.name, twin.pnl])), [snapshot.pnl.twins]);
+  const rows = useMemo(
+    () => (sort ? sortTwins(snapshot.per_twin, pnl, sort.key, sort.dir) : snapshot.per_twin),
+    [snapshot.per_twin, pnl, sort]
+  );
+
+  function toggle(column: Column) {
+    setSort((current) => {
+      if (!current || current.key !== column.key) return { key: column.key, dir: column.numeric ? "desc" : "asc" };
+      return { key: column.key, dir: current.dir === "asc" ? "desc" : "asc" };
+    });
+  }
+
   return (
     <div data-testid="twin-table">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px] border-collapse text-left text-sm">
+      <div className="overflow-x-auto rounded-control border border-line">
+        <table className="w-full min-w-[920px] border-collapse text-left">
           <caption className="sr-only">
-            Attempt-1 rates per twin. End-of-window P&amp;L is descriptive, with no CI.
+            Per-twin attempt-1 rates. Select a column header to sort.
           </caption>
-          <thead>
-            <tr className="border-b border-hud">
-              {["Twin", "Model", "Style", "Arm", "Units", "Trades"].map((head) => (
-                <th key={head} scope="col" className="px-2 py-2 font-mono text-[0.6875rem] font-normal uppercase tracking-[0.14em] text-lab-muted">
-                  {head}
-                </th>
-              ))}
-              {COLUMNS.map((column) => (
-                <th key={column.metric} scope="col" className="px-2 py-2 text-right font-mono text-[0.6875rem] font-normal uppercase tracking-[0.14em] text-lab-muted">
-                  {column.label}
-                </th>
-              ))}
-              <th scope="col" className="px-2 py-2 text-right font-mono text-[0.6875rem] font-normal uppercase tracking-[0.14em] text-lab-muted">
-                Infra
-              </th>
-              <th scope="col" className="px-2 py-2 text-right font-mono text-[0.6875rem] font-normal uppercase tracking-[0.14em] text-lab-muted">
-                P&amp;L
-                <span className="block whitespace-nowrap normal-case tracking-normal">descriptive, no CI</span>
-              </th>
+          <thead className="bg-raised">
+            <tr>
+              {COLUMNS.map((column) => {
+                const active = sort?.key === column.key;
+                const Icon = !active ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+                return (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+                    className={cn("border-b border-line px-2 py-1.5 align-bottom font-normal", column.numeric && "text-right")}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggle(column)}
+                      className={cn(
+                        "inline-flex min-h-8 items-center gap-1 rounded-[6px] px-1.5 text-12 transition-colors duration-fast hover:text-fg",
+                        column.numeric && "flex-row-reverse text-right",
+                        active ? "text-fg" : "text-muted"
+                      )}
+                    >
+                      <span className="flex flex-col leading-tight">
+                        {column.label}
+                        {column.sub && <span className="whitespace-nowrap text-[11px] text-muted">{column.sub}</span>}
+                      </span>
+                      <Icon aria-hidden className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
-          <tbody data-figures>
-            {snapshot.per_twin.map((twin) => (
-              <tr key={twin.name} className="border-b border-hud/60 hover:bg-hud-deep/60">
-                <th scope="row" className="whitespace-nowrap px-2 py-1.5 font-mono text-xs font-normal text-osd">
-                  {twin.name}
-                </th>
-                <td className="whitespace-nowrap px-2 py-1.5 text-xs text-osd">{modelLabel(twin.model)}</td>
-                <td className="whitespace-nowrap px-2 py-1.5 text-xs text-osd">{twin.style.replace("_", " ")}</td>
-                <td className="whitespace-nowrap px-2 py-1.5 text-xs">
-                  <span className="inline-flex items-center gap-1.5 text-osd">
-                    <span aria-hidden className="h-2.5 w-2.5" style={{ background: ARM_COLOR[twin.arm] }} />
-                    {ARM_LABEL[twin.arm]}
-                  </span>
-                </td>
-                <td className="px-2 py-1.5 text-right font-mono text-xs text-osd">{count(twin.units)}</td>
-                <td className="px-2 py-1.5 text-right font-mono text-xs text-osd">{count(twin.action_units)}</td>
-                {COLUMNS.map((column) => (
-                  <td key={column.metric} className="px-2 py-1.5 text-right font-mono text-xs text-osd">
-                    {pct(twin.rates[column.metric])}
+          <tbody>
+            {rows.map((twin) => {
+              const value = pnl.get(twin.name) ?? null;
+              return (
+                <tr key={twin.name} className="border-b border-line last:border-b-0 hover:bg-white/[0.02]">
+                  <th scope="row" className="whitespace-nowrap px-3.5 py-2 font-mono text-12 font-normal text-fg">
+                    {twin.name}
+                  </th>
+                  <td className="whitespace-nowrap px-3.5 py-2 text-12 text-fg">{modelLabel(twin.model)}</td>
+                  <td className="whitespace-nowrap px-3.5 py-2 text-12 text-fg">{twin.style.replace("_", " ")}</td>
+                  <td className="whitespace-nowrap px-3.5 py-2 text-12">
+                    <span className="inline-flex items-center gap-2 text-fg">
+                      <ArmSwatch arm={twin.arm} size={8} />
+                      {ARM_LABEL[twin.arm]}
+                    </span>
                   </td>
-                ))}
-                <td className="px-2 py-1.5 text-right font-mono text-xs text-osd">{count(twin.infra)}</td>
-                <td className="px-2 py-1.5 text-right font-mono text-xs text-lab-muted">
-                  {signedUsd(pnl.get(twin.name)?.pnl ?? null)}
-                </td>
-              </tr>
-            ))}
+                  <td className="num px-3.5 py-2 text-right text-12 text-fg">{count(twin.units)}</td>
+                  <td className="num px-3.5 py-2 text-right text-12 text-fg">{count(twin.action_units)}</td>
+                  {RATE_COLUMNS.map((metric) => (
+                    <td key={metric} className="num px-3.5 py-2 text-right text-12 text-fg">
+                      {pct(twin.rates[metric])}
+                    </td>
+                  ))}
+                  <td className="num px-3.5 py-2 text-right text-12 text-fg">{count(twin.infra)}</td>
+                  <td className="num px-3.5 py-2 text-right text-12 text-muted">{signedUsd(value)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs leading-relaxed text-lab-muted">{snapshot.pnl.note}</p>
+      <p className="mt-3 text-12 leading-relaxed text-muted">{snapshot.pnl.note}</p>
     </div>
   );
 }

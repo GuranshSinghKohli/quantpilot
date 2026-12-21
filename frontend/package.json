@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "TSX_TSCONFIG_PATH=tsconfig.test.json node --import tsx --test lib/*.test.ts components/lab/*.test.tsx"
+    "test": "TSX_TSCONFIG_PATH=tsconfig.test.json node --import tsx --test lib/*.test.ts components/lab/*.test.tsx components/research/*.test.tsx"
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -22,12 +22,17 @@
     "vanta": "^0.5.24"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^20.17.6",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "autoprefixer": "^10.4.20",
     "eslint": "^8.57.1",
     "eslint-config-next": "14.2.18",
+    "global-jsdom": "^25.0.0",
+    "jsdom": "^25.0.1",
     "playwright": "^1.62.1",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.15",

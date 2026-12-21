@@ -1,5 +1,19 @@
 /** Single source for on-desk + README stack copy. Only list what is real. */
 
+export const REPO_URL = "https://github.com/GuranshSinghKohli/quantpilot";
+
+/** Shipped layers, matching the README "Tech stack" table. */
+export const STACK_CHIPS: { group: string; items: string[] }[] = [
+  { group: "Ingest and process", items: ["Kafka 4.3 (KRaft)", "MinIO / S3 raw lake", "PySpark 4.1 (local[*])", "pyarrow loader"] },
+  { group: "Storage and graph", items: ["PostgreSQL 16 + pgvector", "SQLAlchemy 2 + Alembic", "Neo4j 5.26"] },
+  { group: "Agents and eval", items: ["LangGraph 0.6", "OpenRouter: gpt-4o-mini, Mistral Small 24B", "Block bootstrap CIs"] },
+  { group: "API and UI", items: ["FastAPI", "Next.js 14", "TypeScript", "Tailwind"] },
+  { group: "Ship and observe", items: ["Docker Compose", "Terraform (AWS staging layout)", "Prometheus /metrics", "pytest + Hypothesis", "GitHub Actions"] },
+];
+
+/** Named in the target architecture, not running in this repo. */
+export const NOT_SHIPPED = ["Standing Spark cluster", "Airflow", "Grafana", "Live broker"];
+
 export const PROJECT_LINE =
   "Flagship systems project — market & technology intelligence, not a trading product.";
 

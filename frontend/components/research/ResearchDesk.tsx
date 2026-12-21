@@ -1,8 +1,16 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ApiError, fetchResearchJob, submitResearchJob } from "@/lib/api";
+import { ArrowRight, CornerDownLeft, RefreshCw, Search, ServerOff } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import AppShell, { SourceChip } from "@/components/shell/AppShell";
+import { Badge, type Tone } from "@/components/ui/Badge";
+import { Button, ButtonLink } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
+import { Card } from "@/components/ui/Card";
+import { CodeBlock } from "@/components/ui/CodeBlock";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { ApiError, checkApiHealth, fetchResearchJob, submitResearchJob } from "@/lib/api";
 import {
   POLL_INTERVAL_MS,
   type CitationView,
@@ -12,24 +20,61 @@ import {
   researchModel,
 } from "@/lib/researchDesk";
 import { submitBody } from "@/lib/researchSubmit";
+import { cn } from "@/lib/utils";
 
-const PLACEHOLDER = "What recent NVIDIA developments coincided with notable market movement?";
+export const EXAMPLE_PROMPTS = [
+  "What recent NVIDIA developments coincided with notable market movement?",
+  "How is TSMC connected to AI accelerator suppliers, and what changed recently?",
+  "What did Microsoft's latest SEC filings say about its OpenAI partnership?",
+];
 
-export default function ResearchDesk() {
+export const BACKEND_COMMANDS = [
+  "# repo root: Postgres + Redis, then the",
+  "# FastAPI service on :8000",
+  "make db",
+  "make api",
+].join("\n");
+
+type Health = "checking" | "online" | "offline";
+type Phase = "idle" | "submitting" | "polling" | "ready" | "error";
+
+export interface ResearchDeps {
+  checkHealth?: () => Promise<boolean>;
+  submit?: (query: string) => Promise<{ research_id: string; status: string }>;
+  fetchJob?: (researchId: string) => Promise<Record<string, unknown>>;
+}
+
+export default function ResearchDesk({
+  checkHealth = checkApiHealth,
+  submit = submitResearchJob,
+  fetchJob = fetchResearchJob,
+}: ResearchDeps) {
+  const [health, setHealth] = useState<Health>("checking");
   const [query, setQuery] = useState("");
-  const [phase, setPhase] = useState<"idle" | "submitting" | "polling" | "ready" | "error">("idle");
+  const [phase, setPhase] = useState<Phase>("idle");
   const [model, setModel] = useState<ResearchDeskModel | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [researchId, setResearchId] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  const probe = useCallback(() => {
+    setHealth("checking");
+    let active = true;
+    checkHealth()
+      .then((ok) => active && setHealth(ok ? "online" : "offline"))
+      .catch(() => active && setHealth("offline"));
+    return () => {
+      active = false;
+    };
+  }, [checkHealth]);
+
+  useEffect(() => probe(), [probe]);
 
   useEffect(() => {
     if (!researchId || phase !== "polling") return;
     const controller = new AbortController();
     let active = true;
-    pollResearch(() => fetchResearchJob(researchId), {
-      intervalMs: POLL_INTERVAL_MS,
-      signal: controller.signal,
-    })
+    pollResearch(() => fetchJob(researchId), { intervalMs: POLL_INTERVAL_MS, signal: controller.signal })
       .then((next) => {
         if (!active) return;
         setModel(next);
@@ -44,10 +89,11 @@ export default function ResearchDesk() {
       active = false;
       controller.abort();
     };
-  }, [researchId, phase]);
+  }, [researchId, phase, fetchJob]);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (health !== "online") return;
     setError(null);
     setModel(null);
     let body: { query: string };
@@ -60,15 +106,9 @@ export default function ResearchDesk() {
     }
     setPhase("submitting");
     try {
-      const accepted = await submitResearchJob(body.query);
+      const accepted = await submit(body.query);
       setResearchId(accepted.research_id);
-      setModel(
-        researchModel({
-          research_id: accepted.research_id,
-          status: accepted.status,
-          request: { query: body.query },
-        })
-      );
+      setModel(researchModel({ research_id: accepted.research_id, status: accepted.status, request: { query: body.query } }));
       setPhase("polling");
     } catch (err: unknown) {
       setError(err instanceof ApiError ? err.message : "Research could not be submitted.");
@@ -76,143 +116,229 @@ export default function ResearchDesk() {
     }
   }
 
+  const busy = phase === "submitting" || phase === "polling";
+  const disabled = health !== "online" || busy;
+  const chip =
+    health === "online" ? (
+      <SourceChip state="live" label="Live API" />
+    ) : health === "checking" ? (
+      <SourceChip state="checking" label="Live API · checking" />
+    ) : (
+      <SourceChip state="offline" label="Live API · offline" />
+    );
+
   return (
-    <main className="mx-auto min-h-screen w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-hud pb-6">
-        <div>
-          <h1 className="font-display text-2xl font-black uppercase tracking-wide text-osd sm:text-3xl">
-            QuantPilot
-          </h1>
-          <p className="mt-2 max-w-xl font-sans text-sm leading-relaxed text-readout">
-            Market and technology research. Claims stay tied to retrieved evidence. A market window is a measured return, not a cause.
+    <AppShell title="Research" source={chip}>
+      <div className="mx-auto max-w-[860px] space-y-8">
+        <header className="space-y-3">
+          <h1 className="text-28 font-semibold text-fg sm:text-40">Research agent</h1>
+          <p className="max-w-[68ch] text-16 leading-relaxed text-muted">
+            Ask about a company, technology or market move. Findings keep their verification status and source URLs. A
+            market window is a measured return, not a cause.
           </p>
-        </div>
-        <Link href="/investigate" className="font-mono text-xs uppercase tracking-widest text-cyan underline-offset-4 hover:underline">
-          Case desk
-        </Link>
-      </header>
+        </header>
 
-      <form onSubmit={onSubmit} className="mt-8 space-y-3">
-        <label htmlFor="research-query" className="block font-sans text-base text-osd">
-          What would you like to research?
-        </label>
-        <textarea
-          id="research-query"
-          name="query"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={PLACEHOLDER}
-          rows={4}
-          required
-          className="w-full resize-y border border-hud bg-panel px-3 py-3 font-sans text-sm leading-relaxed text-osd placeholder:text-readout focus:border-caution"
-        />
-        <button
-          type="submit"
-          disabled={phase === "submitting" || phase === "polling"}
-          className="min-h-11 bg-caution px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-letterbox disabled:opacity-50"
-        >
-          {phase === "submitting" || phase === "polling" ? "Research in progress" : "Run research"}
-        </button>
-      </form>
+        <form onSubmit={onSubmit} className="space-y-3" aria-describedby="research-status">
+          <label htmlFor="research-query" className="sr-only">
+            Research question
+          </label>
+          <div
+            className={cn(
+              "flex items-center gap-2 rounded-card border bg-surface p-1.5 pl-4 shadow-subtle transition-colors duration-fast",
+              "border-line-strong focus-within:border-brand/60"
+            )}
+          >
+            <Search aria-hidden className="h-5 w-5 shrink-0 text-muted" />
+            <input
+              ref={input}
+              id="research-query"
+              name="query"
+              type="text"
+              autoComplete="off"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Ask a research question"
+              className="min-h-11 min-w-0 flex-1 bg-transparent text-16 text-fg placeholder:text-muted focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={disabled}
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-control bg-brand px-4 text-14 font-medium text-brand-ink transition-colors duration-fast hover:bg-brand-hover disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-muted"
+            >
+              {busy ? "Running" : "Run research"}
+              <CornerDownLeft aria-hidden className="hidden h-4 w-4 sm:block" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-12 text-muted">Try</span>
+            {EXAMPLE_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => {
+                  setQuery(prompt);
+                  input.current?.focus();
+                }}
+                className="max-w-full truncate rounded-pill border border-line bg-surface px-3 py-1.5 text-left text-12 text-fg transition-colors duration-fast hover:border-line-strong hover:bg-raised"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+          <p id="research-status" aria-live="polite" className="text-12 text-muted">
+            {health === "checking" && "Checking the research API…"}
+            {health === "offline" && "The backend is offline, so Run research is disabled."}
+            {health === "online" && !busy && "Connected to the research API."}
+            {phase === "submitting" && "Submitting…"}
+            {phase === "polling" && "Research in progress. Agents are gathering and verifying evidence."}
+          </p>
+        </form>
 
-      {phase === "submitting" && <p className="mt-6 font-mono text-xs uppercase tracking-widest text-caution">Submitting</p>}
-      {error && (
-        <p role="alert" className="mt-6 border border-down px-3 py-3 font-sans text-sm text-down">
-          {error}
-        </p>
-      )}
-      {model && <Result model={model} polling={phase === "polling"} />}
-    </main>
+        {health === "checking" && (
+          <div className="space-y-3" aria-hidden>
+            <Skeleton className="h-5 w-64" />
+            <Skeleton className="h-24 w-full rounded-card" />
+          </div>
+        )}
+
+        {health === "offline" && (
+          <EmptyState
+            icon={ServerOff}
+            role="status"
+            title="The research agent needs the backend running."
+            description="Research runs LangGraph agents against Postgres through the FastAPI service. Start it locally, then check again. If the API runs elsewhere, set NEXT_PUBLIC_API_URL."
+          >
+            <CodeBlock code={BACKEND_COMMANDS} label="Terminal" />
+            <div className="flex flex-wrap gap-3">
+              <ButtonLink href="/lab" variant="primary">
+                Explore the Eval Lab (works offline)
+                <ArrowRight aria-hidden className="h-4 w-4" />
+              </ButtonLink>
+              <Button onClick={() => probe()}>
+                <RefreshCw aria-hidden className="h-4 w-4" />
+                Check again
+              </Button>
+            </div>
+          </EmptyState>
+        )}
+
+        {error && (
+          <Callout tone="error" role="alert" title="Research could not run">
+            {error}
+          </Callout>
+        )}
+
+        {model && <Result model={model} polling={phase === "polling"} />}
+      </div>
+    </AppShell>
+  );
+}
+
+const TYPE_TONE: Record<string, Tone> = { FACT: "success", OBSERVATION: "info", INFERENCE: "warn" };
+const VERIFY_TONE: Record<string, Tone> = { supported: "success", uncertain: "warn", unsupported: "error", conflicting: "error" };
+
+function Stamp({ type, verification }: { type: string; verification: string }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Badge tone={TYPE_TONE[type] ?? "neutral"}>{type}</Badge>
+      <Badge tone={VERIFY_TONE[verification] ?? "neutral"} dot>
+        {verification}
+      </Badge>
+    </div>
+  );
+}
+
+function ResultSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <h2 className="text-20 font-semibold text-fg">{title}</h2>
+      {children}
+    </section>
   );
 }
 
 function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean }) {
   return (
-    <article className="mt-10 space-y-8">
-      <section>
-        <h2 className="font-display text-lg uppercase tracking-wide text-osd">Research query</h2>
-        <p className="mt-3 font-sans text-base leading-relaxed text-osd">{model.query}</p>
-        <p className="mt-3 font-mono text-xs uppercase tracking-widest text-caution">
-          {polling ? model.statusLabel : model.statusLabel}
-          {model.researchId ? ` · ${model.researchId}` : ""}
-        </p>
-        {model.planSource && (
-          <p className="mt-2 font-mono text-xs uppercase tracking-widest text-readout">Plan source {model.planSource}</p>
-        )}
-      </section>
+    <article className="space-y-8" data-testid="research-result">
+      <Card>
+        <p className="text-16 leading-relaxed text-fg">{model.query}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Badge tone={polling ? "info" : model.status === "succeeded" ? "success" : "neutral"} dot>
+            {model.statusLabel}
+          </Badge>
+          {model.researchId && <span className="num text-12 text-muted">{model.researchId}</span>}
+          {model.planSource && <span className="text-12 text-muted">plan source {model.planSource}</span>}
+        </div>
+      </Card>
 
       {model.terminal && model.summary.length > 0 && (
-        <section>
-          <h2 className="font-display text-lg uppercase tracking-wide text-osd">Executive summary</h2>
-          <ul className="mt-4 space-y-3">
+        <ResultSection title="Executive summary">
+          <ul className="space-y-2">
             {model.summary.map((item) => (
-              <li key={item.statement} className="font-sans text-sm leading-relaxed text-osd">
+              <li key={item.statement} className="text-14 leading-relaxed text-fg">
                 {item.statement}
               </li>
             ))}
           </ul>
-        </section>
+        </ResultSection>
       )}
 
       {model.terminal && (
-        <section>
-          <h2 className="font-display text-lg uppercase tracking-wide text-osd">Key findings</h2>
+        <ResultSection title="Key findings">
           {model.findings.length === 0 ? (
-            <p className="mt-4 font-sans text-sm text-readout">No verified findings were returned.</p>
+            <p className="text-14 text-muted">No verified findings were returned.</p>
           ) : (
-            <ul className="mt-4 space-y-4">
+            <ul className="space-y-3">
               {model.findings.map((item) => (
                 <Finding key={`${item.findingType}-${item.statement}`} item={item} citations={model.citations} />
               ))}
             </ul>
           )}
-        </section>
+        </ResultSection>
       )}
 
       {model.citations.some((item) => item.market) && (
-        <section>
-          <h2 className="font-display text-lg uppercase tracking-wide text-osd">Market windows</h2>
-          <ul className="mt-4 space-y-4">
-            {model.citations.filter((item) => item.market).map((item) => (
-              <MarketCard key={item.citationId || item.title} citation={item} />
-            ))}
+        <ResultSection title="Market windows">
+          <ul className="space-y-3">
+            {model.citations
+              .filter((item) => item.market)
+              .map((item) => (
+                <MarketCard key={item.citationId || item.title} citation={item} />
+              ))}
           </ul>
-        </section>
+        </ResultSection>
       )}
 
       {model.excluded.length > 0 && (
-        <section>
-          <h2 className="font-display text-lg uppercase tracking-wide text-osd">Excluded from factual sections</h2>
-          <ul className="mt-4 space-y-3">
+        <ResultSection title="Excluded from factual sections">
+          <ul className="space-y-3">
             {model.excluded.map((item) => (
-              <li key={item.statement} className="border border-hud bg-panel px-3 py-3">
+              <li key={item.statement} className="rounded-control border border-line bg-surface p-4">
                 <Stamp type={item.findingType} verification={item.verification} />
-                <p className="mt-2 font-sans text-sm leading-relaxed text-readout">{item.statement}</p>
+                <p className="mt-2 text-14 leading-relaxed text-muted">{item.statement}</p>
               </li>
             ))}
           </ul>
-        </section>
+        </ResultSection>
       )}
 
       {model.terminal && (
-        <section>
-          <h2 className="font-display text-lg uppercase tracking-wide text-osd">Limitations</h2>
+        <ResultSection title="Limitations">
           {model.limitations.length === 0 ? (
-            <p className="mt-3 font-sans text-sm text-readout">No additional limitations were recorded.</p>
+            <p className="text-14 text-muted">No additional limitations were recorded.</p>
           ) : (
-            <ul className="mt-3 list-disc space-y-2 pl-5 font-sans text-sm leading-relaxed text-osd">
+            <ul className="list-disc space-y-1.5 pl-5 text-14 leading-relaxed text-fg">
               {model.limitations.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
           )}
-        </section>
+        </ResultSection>
       )}
 
       {model.agents.length > 0 && (
-        <section>
-          <h2 className="font-display text-lg uppercase tracking-wide text-osd">Agent runs</h2>
-          <ul className="mt-3 space-y-1 font-mono text-xs uppercase tracking-widest text-readout">
+        <ResultSection title="Agent runs">
+          <ul className="num space-y-1 text-12 text-muted">
             {model.agents.map((agent) => (
               <li key={`${agent.agent}-${agent.attempt}`}>
                 {agent.agent} {agent.status}
@@ -221,10 +347,14 @@ function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean
               </li>
             ))}
           </ul>
-        </section>
+        </ResultSection>
       )}
 
-      {model.error && <p className="font-sans text-sm text-down">{model.error}</p>}
+      {model.error && (
+        <Callout tone="error" title="The research job reported an error">
+          {model.error}
+        </Callout>
+      )}
     </article>
   );
 }
@@ -232,11 +362,11 @@ function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean
 function Finding({ item, citations }: { item: FindingView; citations: CitationView[] }) {
   const linked = citations.filter((citation) => item.citationIds.includes(citation.citationId));
   return (
-    <li className="border border-hud bg-panel px-3 py-4 sm:px-4">
+    <li className="rounded-control border border-line bg-surface p-4">
       <Stamp type={item.findingType} verification={item.verification} />
-      <p className="mt-3 font-sans text-sm leading-relaxed text-osd">{item.statement}</p>
+      <p className="mt-3 text-14 leading-relaxed text-fg">{item.statement}</p>
       {linked.length > 0 && (
-        <ul className="mt-3 space-y-2">
+        <ul className="mt-3 space-y-1.5">
           {linked.map((citation, index) => (
             <Citation key={citation.citationId || `${index}`} citation={citation} index={index + 1} />
           ))}
@@ -248,15 +378,15 @@ function Finding({ item, citations }: { item: FindingView; citations: CitationVi
 
 function Citation({ citation, index }: { citation: CitationView; index: number }) {
   return (
-    <li className="font-sans text-xs leading-relaxed text-readout">
-      <span className="text-osd">[{index}] </span>
+    <li className="text-12 leading-relaxed text-muted">
+      <span className="num text-fg">[{index}] </span>
       {citation.kind === "market_fact" ? "Market data" : citation.title}
       {citation.publisher ? ` · ${citation.publisher}` : ""}
       {citation.publishedAt ? ` · ${citation.publishedAt.slice(0, 10)}` : ""}
       {citation.href ? (
         <>
           {" "}
-          <a href={citation.href} target="_blank" rel="noreferrer" className="text-cyan underline-offset-2 hover:underline focus:underline">
+          <a href={citation.href} target="_blank" rel="noreferrer" className="rounded-[4px] text-fg underline decoration-white/30 underline-offset-2 hover:decoration-fg">
             Open source
           </a>
         </>
@@ -271,13 +401,14 @@ function MarketCard({ citation }: { citation: CitationView }) {
   const market = citation.market;
   if (!market) return null;
   return (
-    <li className="overflow-x-auto border border-hud bg-panel px-3 py-4">
-      <p className="font-mono text-xs uppercase tracking-widest text-cyan">Market data · {market.symbol}</p>
-      <p className="mt-2 font-sans text-sm text-osd">Relative return vs {market.benchmark}</p>
-      <p className="mt-1 font-sans text-xs text-readout">{market.method}</p>
-      <table className="mt-3 w-full min-w-[28rem] text-left font-mono text-xs text-osd">
+    <li className="overflow-x-auto rounded-control border border-line bg-surface p-4">
+      <p className="text-14 font-medium text-fg">Market data · {market.symbol}</p>
+      <p className="mt-1 text-12 text-muted">
+        Relative return vs {market.benchmark}. {market.method}
+      </p>
+      <table className="num mt-3 w-full min-w-[28rem] text-left text-12 text-fg">
         <thead>
-          <tr className="text-readout">
+          <tr className="text-muted">
             <th className="py-1 pr-3 font-normal">Window</th>
             <th className="py-1 pr-3 font-normal">Return</th>
             <th className="py-1 pr-3 font-normal">Benchmark</th>
@@ -286,7 +417,7 @@ function MarketCard({ citation }: { citation: CitationView }) {
         </thead>
         <tbody>
           {market.windows.map((window) => (
-            <tr key={window.label} className="border-t border-hud">
+            <tr key={window.label} className="border-t border-line">
               <td className="py-1 pr-3">{window.label}</td>
               <td className="py-1 pr-3">{window.assetReturn}</td>
               <td className="py-1 pr-3">{window.benchmarkReturn}</td>
@@ -295,35 +426,11 @@ function MarketCard({ citation }: { citation: CitationView }) {
           ))}
         </tbody>
       </table>
-      <p className="mt-2 font-mono text-xs text-readout">
+      <p className="num mt-2 text-12 text-muted">
         {market.volumeRatio ? `Volume ratio ${market.volumeRatio}` : "Volume ratio unavailable"}
         {market.volatility ? ` · Window volatility ${market.volatility}` : ""}
         {market.eventTradingDate ? ` · T0 ${market.eventTradingDate}` : ""}
       </p>
     </li>
-  );
-}
-
-function Stamp({ type, verification }: { type: string; verification: string }) {
-  const typeClass =
-    type === "FACT"
-      ? "text-caution"
-      : type === "OBSERVATION"
-        ? "text-cyan"
-        : type === "INFERENCE"
-          ? "text-magenta"
-          : "text-readout";
-  const verifyClass =
-    verification === "supported"
-      ? "text-caution"
-      : verification === "uncertain"
-        ? "text-magenta"
-        : "text-down";
-  return (
-    <p className="font-mono text-xs uppercase tracking-widest">
-      <span className={typeClass}>{type}</span>
-      <span className="text-readout"> · </span>
-      <span className={verifyClass}>{verification}</span>
-    </p>
   );
 }

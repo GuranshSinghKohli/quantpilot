@@ -3,17 +3,36 @@
 @tailwind utilities;
 
 :root {
-  --background: #0a0a0f;
-  --foreground: #e0e0e0;
-  --card: #12121a;
+  color-scheme: dark;
+  /* Colour tokens are RGB channels so Tailwind can apply opacity (bg-brand/10). */
+  --qp-bg: 11 13 16; /* #0B0D10 */
+  --qp-surface: 18 21 26; /* #12151A */
+  --qp-raised: 24 28 34; /* #181C22 */
+  --qp-border: rgba(255, 255, 255, 0.08);
+  --qp-border-strong: rgba(255, 255, 255, 0.16);
+  --qp-text: 230 232 235; /* #E6E8EB */
+  --qp-muted: 138 147 160; /* #8A93A0 */
+  --qp-accent: 62 207 142; /* #3ECF8E */
+  --qp-accent-hover: 90 217 160; /* #5AD9A0 */
+  --qp-accent-ink: 6 20 13; /* #06140D */
+  --qp-success: 76 195 138; /* #4CC38A */
+  --qp-warn: 229 165 75; /* #E5A54B */
+  --qp-error: 242 119 122; /* #F2777A */
+  --qp-info: 108 180 238; /* #6CB4EE */
+  --qp-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --font-display: var(--font-sans);
+
+  --background: #0b0d10;
+  --foreground: #e6e8eb;
+  --card: #12151a;
   --muted: #1c1c2e;
-  --muted-foreground: #6b7280;
-  --accent: #00ff88;
+  --muted-foreground: #8a93a0;
+  --accent: #3ecf8e;
   --accent-secondary: #ff00ff;
   --accent-tertiary: #00d4ff;
   --border: #2a2a3a;
   --input: #12121a;
-  --ring: #00ff88;
+  --ring: #3ecf8e;
   --destructive: #ff3366;
   --box-shadow-neon: 0 0 5px #00ff88, 0 0 10px #00ff8840;
   --box-shadow-neon-sm: 0 0 3px #00ff88, 0 0 6px #00ff8830;
@@ -38,47 +57,36 @@
 
   body {
     min-height: 100vh;
-    background-color: var(--background);
-    color: var(--foreground);
+    background-color: rgb(var(--qp-bg));
+    color: rgb(var(--qp-text));
+    font-size: 1rem;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    background-image:
-      radial-gradient(ellipse at 0% 0%, rgba(0, 255, 136, 0.06), transparent 42%),
-      radial-gradient(ellipse at 100% 100%, rgba(255, 0, 255, 0.05), transparent 40%),
-      linear-gradient(rgba(0, 255, 136, 0.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(0, 255, 136, 0.035) 1px, transparent 1px);
-    background-size: auto, auto, 50px 50px, 50px 50px;
-  }
-
-  body::after {
-    content: "";
-    pointer-events: none;
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-    background: repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 2px,
-      rgba(0, 0, 0, 0.28) 2px,
-      rgba(0, 0, 0, 0.28) 4px
-    );
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   ::selection {
-    background-color: var(--accent);
-    color: var(--background);
+    background-color: rgba(62, 207, 142, 0.32);
+    color: rgb(var(--qp-text));
   }
 
   :focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 3px;
-    box-shadow: var(--box-shadow-neon);
+    outline: 2px solid rgb(var(--qp-accent));
+    outline-offset: 2px;
   }
 
   table,
-  [data-figures] {
+  [data-figures],
+  .tabular {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 
   ::-webkit-scrollbar {
@@ -87,11 +95,17 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: var(--background);
+    background: rgb(var(--qp-bg));
   }
 
   ::-webkit-scrollbar-thumb {
-    background: var(--accent);
+    background: #2a3039;
+    border-radius: 9999px;
+    border: 2px solid rgb(var(--qp-bg));
+  }
+
+  [id] {
+    scroll-margin-top: 7.5rem;
   }
 }
 
@@ -286,6 +300,16 @@
 }
 
 @layer utilities {
+  .ease-out-expo {
+    transition-timing-function: var(--qp-ease);
+  }
+
+  .num {
+    font-family: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+
   .dot-grid,
   .no-dots {
     background-image: none;

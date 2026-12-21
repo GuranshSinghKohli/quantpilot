@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { metricLabel, niceMax, pct, type Arm, type DailySeries } from "@/lib/lab";
-import { ARM_COLOR, ARM_LABEL, ARMS } from "./palette";
+import { ARM_COLOR, ARM_LABEL, ARMS, CHART } from "./palette";
 
 function useWidth(initial: number) {
   const ref = useRef<HTMLDivElement>(null);
@@ -76,13 +76,13 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
       >
         {yTicks.map((tick) => (
           <g key={tick}>
-            <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} stroke="#2a2a3a" strokeWidth="1" />
+            <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} stroke={CHART.grid} strokeWidth="1" />
             <text
               x={pad.left - 6}
               y={y(tick) + 3.5}
               textAnchor="end"
               fontSize="11"
-              fill="#9ca3af"
+              fill={CHART.axis}
               fontFamily="var(--font-mono), monospace"
             >
               {pct(tick, top < 0.1 ? 1 : 0)}
@@ -96,7 +96,7 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
             y={height - 8}
             textAnchor={index === 0 ? "start" : index === lastIndex ? "end" : "middle"}
             fontSize="11"
-            fill="#9ca3af"
+            fill={CHART.axis}
             fontFamily="var(--font-mono), monospace"
           >
             {shortDate(dates[index])}
@@ -133,7 +133,7 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
           </g>
         ))}
       </svg>
-      <p className="mt-2 text-xs leading-relaxed text-lab-muted">
+      <p className="mt-3 text-12 leading-relaxed text-muted">
         One point per session date; a gap is a day with no units for that rate (
         {means.map((m, i) => (
           <span key={m.arm}>

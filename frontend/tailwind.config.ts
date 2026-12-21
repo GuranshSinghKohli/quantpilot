@@ -11,6 +11,22 @@ const config: Config = {
         desk: "880px",
       },
       colors: {
+        bg: "rgb(var(--qp-bg) / <alpha-value>)",
+        surface: "rgb(var(--qp-surface) / <alpha-value>)",
+        raised: "rgb(var(--qp-raised) / <alpha-value>)",
+        line: "var(--qp-border)",
+        "line-strong": "var(--qp-border-strong)",
+        fg: "rgb(var(--qp-text) / <alpha-value>)",
+        muted: "rgb(var(--qp-muted) / <alpha-value>)",
+        brand: {
+          DEFAULT: "rgb(var(--qp-accent) / <alpha-value>)",
+          hover: "rgb(var(--qp-accent-hover) / <alpha-value>)",
+          ink: "rgb(var(--qp-accent-ink) / <alpha-value>)",
+        },
+        success: "rgb(var(--qp-success) / <alpha-value>)",
+        warn: "rgb(var(--qp-warn) / <alpha-value>)",
+        danger: "rgb(var(--qp-error) / <alpha-value>)",
+        info: "rgb(var(--qp-info) / <alpha-value>)",
         letterbox: "#0a0a0f",
         panel: "#12121a",
         hud: {
@@ -57,10 +73,26 @@ const config: Config = {
         },
       },
       fontFamily: {
-        display: ["var(--font-display)", "Orbitron", "ui-monospace", "monospace"],
-        sans: ["var(--font-sans)", "JetBrains Mono", "ui-monospace", "monospace"],
-        mono: ["var(--font-mono)", "Share Tech Mono", "ui-monospace", "monospace"],
-        serif: ["var(--font-display)", "Orbitron", "ui-monospace", "monospace"],
+        display: ["var(--font-sans)", "Inter", "system-ui", "sans-serif"],
+        sans: ["var(--font-sans)", "Inter", "system-ui", "sans-serif"],
+        mono: ["var(--font-mono)", "JetBrains Mono", "ui-monospace", "monospace"],
+        serif: ["var(--font-sans)", "Inter", "system-ui", "sans-serif"],
+        wordmark: ["var(--font-wordmark)", "Orbitron", "ui-monospace", "monospace"],
+      },
+      fontSize: {
+        "12": ["0.75rem", { lineHeight: "1rem" }],
+        "14": ["0.875rem", { lineHeight: "1.25rem" }],
+        "16": ["1rem", { lineHeight: "1.5rem" }],
+        "20": ["1.25rem", { lineHeight: "1.75rem", letterSpacing: "-0.01em" }],
+        "28": ["1.75rem", { lineHeight: "2.125rem", letterSpacing: "-0.02em" }],
+        "40": ["2.5rem", { lineHeight: "2.875rem", letterSpacing: "-0.025em" }],
+      },
+      maxWidth: {
+        content: "1200px",
+      },
+      transitionDuration: {
+        fast: "150ms",
+        base: "200ms",
       },
       borderRadius: {
         none: "0",
@@ -72,6 +104,9 @@ const config: Config = {
         "2xl": "0",
         "3xl": "0",
         full: "0",
+        control: "10px",
+        card: "12px",
+        pill: "9999px",
       },
       boxShadow: {
         sm: "0 0 3px #00ff88, 0 0 6px #00ff8830",
@@ -83,6 +118,8 @@ const config: Config = {
         "neon-lg": "0 0 10px #00ff88, 0 0 20px #00ff8860, 0 0 40px #00ff8830",
         magenta: "0 0 5px #ff00ff, 0 0 20px #ff00ff60",
         cyan: "0 0 5px #00d4ff, 0 0 20px #00d4ff60",
+        subtle: "0 1px 2px rgba(0, 0, 0, 0.32), 0 4px 16px -8px rgba(0, 0, 0, 0.45)",
+        pop: "0 8px 28px -10px rgba(0, 0, 0, 0.7), 0 2px 6px rgba(0, 0, 0, 0.35)",
       },
       letterSpacing: {
         osd: "0.2em",
