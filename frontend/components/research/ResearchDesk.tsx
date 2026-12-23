@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/Card";
 import { CodeBlock } from "@/components/ui/CodeBlock";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { ApiError, checkApiHealth, fetchResearchJob, submitResearchJob } from "@/lib/api";
+import { API_URL, ApiError, checkApiHealth, fetchResearchJob, submitResearchJob } from "@/lib/api";
 import {
   POLL_INTERVAL_MS,
   type CitationView,
@@ -40,17 +40,18 @@ type Health = "checking" | "online" | "offline";
 type Phase = "idle" | "submitting" | "polling" | "ready" | "error";
 
 export interface ResearchDeps {
-  checkHealth?: () => Promise<boolean>;
+  checkHealth?: (() => Promise<boolean>) | null;
   submit?: (query: string) => Promise<{ research_id: string; status: string }>;
   fetchJob?: (researchId: string) => Promise<Record<string, unknown>>;
 }
 
 export default function ResearchDesk({
-  checkHealth = checkApiHealth,
+  // Only next dev has an implicit localhost API. Static deployments need an explicit URL.
+  checkHealth = API_URL || process.env.NODE_ENV === "development" ? checkApiHealth : null,
   submit = submitResearchJob,
   fetchJob = fetchResearchJob,
 }: ResearchDeps) {
-  const [health, setHealth] = useState<Health>("checking");
+  const [health, setHealth] = useState<Health>(checkHealth ? "checking" : "offline");
   const [query, setQuery] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
   const [model, setModel] = useState<ResearchDeskModel | null>(null);
@@ -59,6 +60,7 @@ export default function ResearchDesk({
   const input = useRef<HTMLInputElement>(null);
 
   const probe = useCallback(() => {
+    if (!checkHealth) return;
     setHealth("checking");
     let active = true;
     checkHealth()
@@ -212,7 +214,11 @@ export default function ResearchDesk({
             className="border-solid bg-surface xl:grid xl:grid-cols-2 xl:gap-x-10 xl:py-8"
             actionsClassName="xl:col-start-2 xl:row-span-4 xl:row-start-1 xl:mt-0"
             title="The research agent needs the backend running."
-            description="Research runs LangGraph agents against Postgres through the FastAPI service. Start it locally, then check again. If the API runs elsewhere, set NEXT_PUBLIC_API_URL."
+            description={
+              checkHealth
+                ? "Research runs LangGraph agents against Postgres through the FastAPI service. Start it locally, then check again. If the API runs elsewhere, set NEXT_PUBLIC_API_URL."
+                : "This build has no research API configured. To run LangGraph agents locally, start Postgres and FastAPI, then run the frontend with npm run dev from frontend/."
+            }
           >
             <CodeBlock code={BACKEND_COMMANDS} label="Terminal" />
             <div className="flex flex-wrap gap-3">
@@ -220,10 +226,12 @@ export default function ResearchDesk({
                 Explore the Eval Lab (works offline)
                 <ArrowRight aria-hidden className="h-4 w-4" />
               </ButtonLink>
-              <Button onClick={() => probe()}>
-                <RefreshCw aria-hidden className="h-4 w-4" />
-                Check again
-              </Button>
+              {checkHealth && (
+                <Button onClick={() => probe()}>
+                  <RefreshCw aria-hidden className="h-4 w-4" />
+                  Check again
+                </Button>
+              )}
             </div>
           </EmptyState>
         )}

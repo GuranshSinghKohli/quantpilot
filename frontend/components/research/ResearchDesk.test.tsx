@@ -2,6 +2,7 @@ import "global-jsdom/register";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { ApiError } from "../../lib/api.ts";
 import ResearchDesk, { EXAMPLE_PROMPTS } from "./ResearchDesk.tsx";
@@ -13,6 +14,23 @@ const OFFLINE = "The research agent needs the backend running.";
 function submitButton(): HTMLButtonElement {
   return screen.getByRole("button", { name: /Run research|Running/ }) as HTMLButtonElement;
 }
+
+test("a build without an API prerenders offline and stays offline after mount", (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("unexpected API request");
+  });
+  const desk = <ResearchDesk checkHealth={null} />;
+  const html = renderToStaticMarkup(desk);
+  assert.ok(html.includes(OFFLINE));
+  assert.match(html, /data-state="offline"/);
+  assert.doesNotMatch(html, /Checking the research API/);
+
+  render(desk);
+  assert.equal(screen.getByTestId("source-chip").getAttribute("data-state"), "offline");
+  assert.equal(submitButton().disabled, true);
+  assert.equal(screen.queryByRole("button", { name: "Check again" }), null);
+  assert.equal(fetch.mock.callCount(), 0);
+});
 
 test("offline backend shows the calm offline state before any submit", async () => {
   let submitted = false;

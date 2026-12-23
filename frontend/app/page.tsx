@@ -4,6 +4,8 @@ import Overview from "@/components/overview/Overview";
 import AppShell, { SourceChip } from "@/components/shell/AppShell";
 import { loadStaticSnapshot } from "@/lib/labFile";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "QuantPilot: research agents and a knowledge-graph grounding eval",
   description:
