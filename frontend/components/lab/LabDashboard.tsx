@@ -107,10 +107,10 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
         <Tooltip content={cost.note} side="bottom" align="end">
           <button
             type="button"
-            className="num inline-flex min-h-8 items-center gap-1.5 rounded-[6px] underline decoration-muted decoration-dotted underline-offset-4"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-[6px] text-left tabular-nums underline decoration-muted decoration-dotted underline-offset-4"
           >
-            {cost.text} model spend
-            <Info aria-hidden className="h-3.5 w-3.5 text-muted" />
+            {cost.text}
+            <Info aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted" />
           </button>
         </Tooltip>
         <a href="#daily" className="inline-flex min-h-11 items-center gap-2 rounded-control text-15 font-medium text-brand hover:underline hover:underline-offset-4 xl:ml-auto">

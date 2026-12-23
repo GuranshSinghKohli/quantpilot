@@ -805,7 +805,7 @@ Experiments: `eval-v1` is the 2-day pilot (600-token output cap, 60k replay budg
 
 Results (current): migration 0009 adds the view `league.lab_twin_days`, one row per twin per session date, filtered by `experiment_id`. `scripts/print_lab_summary.py --experiment eval-v1` reads it and prints per-twin and per-model tables, grounded-minus-ungrounded differences with a block bootstrap CI, infra and `no_news` counts, cumulative cost, and the caveats. If any twin has more than one `prompt_version` among the experiment's replay cycles, the script prints those versions, prints no summary, and exits 3. Metrics use attempt-1 proposals. Cycles that ended in an infra failure (timeout, provider, auth, rate_limit, budget_exhausted, run_budget, graph_unavailable, decoder_runaway, output_truncated, or either of those two on attempt 1; migration 0010 adds `output_truncated` to the view) and `no_news` holds are reported separately and left out of every denominator. With fewer than 10 session dates, each interval line ends with `CI not meaningful (days=N < 10)`. A malformed attempt 1 counts as one failed proposal; an empty attempt-1 list counts as one hold.
 
-Migration 0011 rebuilds the view with three more counts (`grounding1`, `action_units1`, `action_passed1`) so validity is comparable across arms; 0012 adds `action_linked1` and `action_unlinked1` for the trade-only claim rate. `print_lab_summary` refuses (exit 2) a view older than 0012. A **unit** is one attempt-1 proposal of an eligible cycle, holds included; a malformed attempt 1 is one unit and an empty proposals list is one hold unit. Holds pass every check.
+Migration 0011 rebuilds the view with three more counts (`grounding1`, `action_units1`, `action_passed1`) so validity is comparable across arms; 0012 adds `action_linked1` and `action_unlinked1` for the trade-only claim rate. Migration 0013 adds `sells1` and `nonholds1` from eligible recorded attempt-1 actions. `print_lab_summary` refuses (exit 2) a view older than 0013. A **unit** is one attempt-1 proposal of an eligible cycle, holds included; a malformed attempt 1 is one unit and an empty proposals list is one hold unit. Holds pass every check.
 
 | Metric | Definition |
 |---|---|
@@ -817,12 +817,14 @@ Migration 0011 rebuilds the view with three more counts (`grounding1`, `action_u
 | action_unsupported_claim_rate | the same ratio on shadow rows of **non-hold** proposals only: `action_unlinked1` / (`action_linked1` + `action_unlinked1`). The n-th attempt-1 shadow row belongs to the n-th proposal, whose action is `attempts_raw[attempt=1].actions[n]` (migration 0012); `unknown` is out |
 | state_hallucination | `sell_not_held` / units. The denominator is all units, **holds included**, plus the malformed unit and the empty-list hold unit |
 | action_state_hallucination | `sell_not_held` / non-hold units (`action_units1`: units minus hold units; the malformed unit stays in) |
+| sell_state_hallucination | `sell_not_held1` / `sells1`, the error rate conditional on proposing a sell |
+| sell_share | `sells1` / `nonholds1`, the fraction of recorded non-hold proposals that are sells. A malformed response has no recorded action. Both sell checks are undefined on a zero denominator. |
 | format_error | `malformed_json`, `bad_size`, `bad_action`, `bad_confidence` / units |
 | retry_recovery | retried cycles whose attempt 2 was fully valid / retried cycles |
 | hold_rate | hold units / units (holds read from `attempts_raw[].actions`, written from Week 3 on) |
 | style_drop | attempt-1 style-rule rejects / units |
 
-Paired comparison: grounded minus ungrounded for the same model, style, and risk on the same session date. Each rate is a ratio of summed counts. The CI is a percentile block bootstrap that resamples whole session dates with replacement (all six pairs of a date move together), 10,000 resamples, seed 20261211, 95%. Paired metrics: validity, action_validity, hold_rate, unsupported_claim_rate, action_unsupported_claim_rate, state_hallucination, action_state_hallucination, format_error. P&L differences are printed as descriptive and path-dependent, with no CI. Experiments run before the shown-paths prompt (eval-v1 to eval-v3) carry a returns-leak caveat: the returns block listed every candidate-path ticker, so ungrounded twins saw graph-reached tickers.
+Paired comparison: grounded minus ungrounded for the same model, style, and risk on the same session date. Each rate is a ratio of summed counts. The CI is a percentile block bootstrap that resamples whole session dates with replacement (all six pairs of a date move together), 10,000 resamples, seed 20261211, 95%. Paired metrics: validity, action_validity, hold_rate, unsupported_claim_rate, action_unsupported_claim_rate, state_hallucination, action_state_hallucination, format_error, sell_state_hallucination and sell_share. P&L differences are printed as descriptive and path-dependent, with no CI. Experiments run before the shown-paths prompt (eval-v1 to eval-v3) carry a returns-leak caveat: the returns block listed every candidate-path ticker, so ungrounded twins saw graph-reached tickers.
 
 Caveats printed with the summary: survivorship bias of the universe; GICS backdating; direct citations and graph paths counted separately; model cutoffs (gpt-4o-mini 2023-10, Mistral Small 2023-10) are vendor statements, not audits; small, cheap models; T+1 replay is not live trading; provider seeds are not a determinism guarantee; Gemma 3 12B was dropped after a decoding runaway on its provider; ungrounded twins in eval-v1 to eval-v3 saw returns for graph-reached tickers (returns leak). The same caveats ship in the lab snapshot. An operator note follows them in the summary only, never in the snapshot: never downgrade league revision 0008 on dev.
 
@@ -875,7 +877,7 @@ Section 11 is the lab. The one-day replay in section 7.2 is the Week 1 check tha
 
 ## 12. API
 
-Built (current): two read-only Eval Lab routes under `/api`, in `backend/app/routers/league_lab.py`. Both need the Postgres league schema at revision 0012 and answer 503 otherwise.
+Built (current): two read-only Eval Lab routes under `/api`, in `backend/app/routers/league_lab.py`. Both need the Postgres lab view from revision 0013 or later and answer 503 otherwise.
 
 | Method | Path | Description |
 | --- | --- | --- |

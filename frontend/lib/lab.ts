@@ -479,11 +479,11 @@ export function costLabel(meta: LabSnapshot["meta"]): { text: string; note: stri
   const unknown = meta.cost_unknown_cycles;
   if (unknown > 0) {
     return {
-      text: `≥ ${usd(meta.cost_usd)}`,
+      text: `${usd(meta.cost_usd)} for priced calls; ${count(unknown)} ${unknown === 1 ? "cycle" : "cycles"} unpriced (cost excluded)`,
       note: `${usd(meta.cost_usd, 4)} is a lower bound: ${count(unknown)} ${unknown === 1 ? "cycle" : "cycles"} returned no usage, so the sum excludes their unknown costs.`,
     };
   }
-  return { text: usd(meta.cost_usd), note: "Sum of reported or list-priced model cost for every cycle." };
+  return { text: `${usd(meta.cost_usd)} for priced calls`, note: "Sum of reported or list-priced model cost for every cycle." };
 }
 
 export function isLabSnapshot(value: unknown): value is LabSnapshot {

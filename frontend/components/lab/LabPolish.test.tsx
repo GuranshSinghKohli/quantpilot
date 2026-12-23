@@ -37,7 +37,7 @@ test("the Postgres summary and snapshot cost contract renders as a lower bound",
   const data = snapshot();
   assert.equal(costLabel({ ...data.meta, ...contract.meta }).text, contract.label);
   render(<LabDashboard snapshot={data} source="static" />);
-  const cost = screen.getByRole("button", { name: "≥ $2.32 model spend" });
+  const cost = screen.getByRole("button", { name: "$2.32 for priced calls; 190 cycles unpriced (cost excluded)" });
   fireEvent.focus(cost);
   const note = screen.getByRole("tooltip").textContent ?? "";
   assert.match(note, /190 cycles returned no usage.*excludes their unknown costs/);

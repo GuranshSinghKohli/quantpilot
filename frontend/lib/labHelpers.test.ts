@@ -115,11 +115,11 @@ test("cost label is a lower bound when any cycle cost is unknown", () => {
   const data = snapshot();
   const meta = { ...data.meta, cost_usd: 2.3215, cost_unknown_cycles: 190 };
   const label = costLabel(meta);
-  assert.equal(label.text, "≥ $2.32");
+  assert.equal(label.text, "$2.32 for priced calls; 190 cycles unpriced (cost excluded)");
   assert.match(label.note, /190 cycles returned no usage/);
   assert.match(label.note, /lower bound/);
   assert.doesNotMatch(label.text, /≤/);
   const exact = costLabel({ ...meta, cost_unknown_cycles: 0 });
-  assert.equal(exact.text, "$2.32");
+  assert.equal(exact.text, "$2.32 for priced calls");
   assert.doesNotMatch(exact.note, /lower bound/);
 });

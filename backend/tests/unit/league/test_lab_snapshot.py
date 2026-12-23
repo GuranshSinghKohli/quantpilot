@@ -333,7 +333,7 @@ def test_lab_cost_contract_excludes_unknown_attempts_from_summary_and_snapshot(l
                           generated_at=STAMP, git_hash="abc123", resamples=20)
     contract = json.loads((ROOT / "frontend/qa/lab-cost.fixture.json").read_text())
     assert {k: snap["meta"][k] for k in ("cost_usd", "cost_unknown_cycles")} == contract["meta"]
-    assert contract["label"] == "≥ $0.37"
+    assert contract["label"] == "$0.37 for priced calls; 1 cycle unpriced (cost excluded)"
 
 
 def test_cycle_outcomes_match_the_view_buckets(league_session) -> None:
