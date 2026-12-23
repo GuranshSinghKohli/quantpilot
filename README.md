@@ -140,6 +140,14 @@ Research page: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm i
 4. **Statistics:** grounded minus ungrounded per session date, percentile block bootstrap over dates (10,000 resamples, fixed seed, 95% CI).
 5. **Run:** eval-v3, 30 XNYS sessions (2026-10-16 to 2026-11-27), T+1 replay, at least $2.32 of model spend (190 cycles returned no usage, so their cost is unknown and not in the sum).
 
+## Guardrails
+
+- **Output:** Both arms return structured proposals. Invalid replies get at most one correction before the validator drops invalid proposals.
+- **Trading:** The paper simulator enforces cash, position and risk limits independently of the model.
+- **Cost:** A daily token budget and a per-run dollar cap gate model calls.
+- **Data:** The game clock limits which news, closed sessions and completed price bars agents can see.
+- **Input:** Both arms treat escaped news as data, never instructions. Trades citing only flagged news are rejected. This [guard](./docs/QUANTPILOT_LEAGUE.md#87-guardrails) postdates eval-v3.
+
 ## Frontend
 
 ![Overview page: pitch, headline result card, research agent and Eval Lab cards, architecture lanes and tech stack](./docs/img/overview-desktop-light.png)

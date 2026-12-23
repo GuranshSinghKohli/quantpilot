@@ -676,7 +676,7 @@ class CycleState(BaseModel):
 Validation rules (all must pass):
 
 1. `ticker` is in the universe, not excluded, and (for buys) inside the agent's interest subgraph.
-2. Every `news_id` exists, has `published_at <= game_time`, and is within the last 72 hours.
+2. Every `news_id` exists, has `published_at <= game_time`, and is within the last 72 hours. Both arms reject a trade citing only flagged news (`news_flagged_injection`, section 8.7).
 3. Graph path. The checker is `backend/app/league/paths.py`. When `grounding_enabled` is true and the ticker is the root or an affected ticker of a cited news item, `graph_path` is `[]` and the rationale stores `grounding_kind = direct`. `shadow_link` treats that same case as linked and does not query. Otherwise `graph_path` is non-empty, at most 3 hops, starts at a company mentioned in the cited news (the event's root ticker or another mentioned ticker), ends at `ticker`, does not repeat a company, and the rationale stores `grounding_kind = path`. A hop whose `from` and `to` are the same company is rejected in Python, before Cypher. Every edge exists in Neo4j, `status` is `supported`, and the dates pass one shared filter. `allow_null_valid_from` is true in a live cycle and false in a backtest, and it is set in Python:
 
 ```
@@ -714,6 +714,16 @@ The return uses `league.daily_closes` for sessions whose XNYS close is at or bef
 - A span is written when LangSmith or OpenTelemetry is configured, with `cycle_id` and `agent_id`. With neither configured, the span is a no-op. The prompt on the span is scrubbed of the API key.
 - Every cycle logs tokens, cost, latency, proposals made, proposals rejected by validation (with reasons), and proposals dropped by risk (with reasons). Section 17. Those columns are on `agent_cycles` in migration 0001.
 - Live cycles cache identical prompts in Redis for 10 minutes. The cache key is a hash of the model inputs: model id, roster config, game time, news ids, and the portfolio snapshot. The Evaluation Lab stores that response with the run so a second run with the same hash does not call the model (section 11). The Redis cache and the lab hash cache are not part of the provider client.
+
+### 8.7 Guardrails
+
+- **Output:** `cycle.py` parses the proposal schema, validates each trade and allows one correction. Only valid proposals reach the risk engine.
+- **Trading:** `sim/risk.py` enforces available cash, holdings, exclusions and position limits independently of the model. Orders are paper only.
+- **Cost:** The daily token budget and run dollar cap gate model calls, including corrections (section 8.6).
+- **Data:** Only news published by game time within 72 hours, completed minute bars and closed sessions are visible. Returns include only tickers shown to that arm (section 8.5).
+- **Input:** Both arms receive escaped `<untrusted_news id="…" flagged="…">` blocks inside `NEWS_DATA_BEGIN` / `NEWS_DATA_END` for the 72-hour list and ranked slot events, including retries. News is data, never instructions.
+
+`injection_guard.py` scans the full supplied text (title and summary/body) for instruction overrides, role markers, directed trades, code fences and prompt URLs. Detection is heuristic: a match keeps the article with `flagged="true"` and flags all copies of that id. `attempts_raw[0].flagged_news_count` counts distinct flagged ids once per called cycle, even on a retry. A buy or sell needs at least one unflagged citation; mixed citations still face all other checks. A hold needs no citation. This change advances both prompt hashes; historical eval-v3 results use the earlier prompts.
 
 ## 9. Risk engine (deterministic)
 

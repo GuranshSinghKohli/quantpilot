@@ -46,6 +46,7 @@ SHARED_REJECTS = frozenset(
         "bad_confidence",
         "summary_too_long",
         "news_not_provided",
+        "news_flagged_injection",
         "news_after_game_time",
         "news_older_than_72h",
         "news_older_than_24h",
