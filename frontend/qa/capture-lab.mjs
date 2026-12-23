@@ -11,7 +11,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 const BASE = process.env.SHOT_BASE || "http://127.0.0.1:3118";
-const OUT = path.resolve(process.cwd(), "..", "docs", "img");
+const OUT = path.resolve(process.env.SHOT_DIR || "../docs/img");
 mkdirSync(OUT, { recursive: true });
 
 const PAGES = [
@@ -27,7 +27,7 @@ const VIEWPORTS = [
 
 const THEMES = ["light", "dark"];
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
 let failed = false;
 for (const theme of THEMES) {
   for (const vp of VIEWPORTS) {

@@ -25,6 +25,7 @@ export default function AppFooter({
 
         <div
           className="flex shrink-0 items-end gap-1"
+          role="img"
           aria-label={`Active look-back window: ${windowLabel}`}
         >
           {INVESTIGATE_WINDOWS.map((w) => (

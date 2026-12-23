@@ -18,6 +18,8 @@ import { Card } from "@/components/ui/Card";
 import { GithubMark } from "@/components/ui/GithubMark";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import ArchitectureDiagram from "./ArchitectureDiagram";
+import { Horizon } from "./HomeIntro";
+import WorkflowAtlas from "./WorkflowAtlas";
 
 function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
   const headline = hallucinationHeadline(snapshot);
@@ -27,11 +29,11 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
     { arm: "grounded" as const, label: "Grounded", value: headline.to },
   ];
   return (
-    <div data-testid="headline-card" className="rounded-card border border-line bg-surface p-6 shadow-subtle sm:p-8">
+    <div data-testid="headline-card" className="rounded-card border border-line bg-surface p-5 shadow-subtle sm:p-8">
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-center">
         <div>
-          <p className="text-28 font-semibold text-fg sm:text-40">{headlineClaim(headline)}</p>
-          <p className="num mt-4 text-16 leading-relaxed text-muted">
+          <p className="text-balance text-28 font-semibold text-fg">{headlineClaim(headline)}</p>
+          <p className="num mt-4 text-14 leading-relaxed text-muted">
             {pct(headline.from)} → {pct(headline.to)} of trades · {pp(headline.diff?.estimate)}, 95% CI{" "}
             {ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)} · {count(snapshot.meta.session_dates.count)}{" "}
             paired session days
@@ -57,9 +59,9 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
                 </span>
                 <span className="num text-fg">{pct(bar.value)}</span>
               </div>
-              <div className="h-3 rounded-pill bg-raised">
+              <div className="h-4 rounded-control bg-raised">
                 <div
-                  className="h-full rounded-pill"
+                  className="h-full rounded-control"
                   style={{ width: `${((bar.value ?? 0) / top) * 100}%`, background: ARM_COLOR[bar.arm] }}
                 />
               </div>
@@ -76,25 +78,31 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
   const { meta } = snapshot;
   const styles = new Set(snapshot.per_twin.map((twin) => twin.style)).size;
   return (
-    <div className="space-y-16">
-      <header className="space-y-5">
-        <h1 className="max-w-[26ch] text-28 font-semibold text-fg sm:text-40">
-          Does a knowledge graph make LLM agents hallucinate less?
-        </h1>
-        <p className="max-w-[64ch] text-16 leading-relaxed text-muted sm:text-20 sm:leading-relaxed">
-          A paired test of twin trading agents over {count(meta.session_dates.count)} replayed market days, on a Kafka ·
-          Spark · Postgres · Neo4j · LangGraph platform.
-        </p>
-        <div className="flex flex-wrap gap-3">
-          <ButtonLink href="/lab" variant="primary">
-            Open the Eval Lab
-            <ArrowRight aria-hidden className="h-4 w-4" />
-          </ButtonLink>
-          <ButtonLink href={REPO_URL} external>
-            <GithubMark className="h-4 w-4" />
-            Source on GitHub
-          </ButtonLink>
+    <div className="space-y-12 lg:space-y-16">
+      <header className="bench-hero grid items-center gap-6 lg:grid-cols-[1.1fr_1fr] lg:gap-8">
+        <div className="qp-home-backdrop" aria-hidden>
+          <Horizon id="qp-home-waves" />
         </div>
+        <div className="space-y-5">
+          <h1 className="max-w-[24ch]">
+            Does a <span className="lg:whitespace-nowrap">knowledge graph</span> make LLM agents hallucinate less?
+          </h1>
+          <p className="max-w-[56ch] text-pretty text-16 leading-relaxed text-muted xl:text-20 xl:leading-relaxed">
+            A paired test of twin trading agents over {count(meta.session_dates.count)} replayed market days, on a Kafka ·
+            Spark · Postgres · Neo4j · LangGraph platform.
+          </p>
+          <div className="grid gap-3 pt-2 min-[420px]:flex min-[420px]:flex-wrap">
+            <ButtonLink href="/lab" variant="primary">
+              Open the Eval Lab
+              <ArrowRight aria-hidden className="h-4 w-4" />
+            </ButtonLink>
+            <ButtonLink href={REPO_URL} external>
+              <GithubMark className="h-4 w-4" />
+              Source on GitHub
+            </ButtonLink>
+          </div>
+        </div>
+        <WorkflowAtlas />
       </header>
 
       <section aria-labelledby="headline-result" className="space-y-4">
@@ -104,11 +112,11 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
         <HeadlineCard snapshot={snapshot} />
       </section>
 
-      <section aria-label="What is here" className="grid gap-4 md:grid-cols-2">
-        <Card as="article" className="flex flex-col">
-          <div className="flex items-center justify-between gap-3">
+      <section aria-label="What is here" className="grid gap-8 border-b border-line pb-12 lg:grid-cols-2 lg:gap-12">
+        <article className="flex flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="flex items-center gap-2.5 text-20 font-semibold text-fg">
-              <Telescope aria-hidden className="h-5 w-5 text-muted" strokeWidth={1.75} />
+              <Telescope aria-hidden className="h-5 w-5 text-brand" strokeWidth={1.75} />
               Research agent
             </h2>
             <Badge>Needs the backend</Badge>
@@ -124,11 +132,11 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
               <ArrowRight aria-hidden className="h-4 w-4" />
             </Link>
           </div>
-        </Card>
-        <Card as="article" className="flex flex-col">
-          <div className="flex items-center justify-between gap-3">
+        </article>
+        <article className="flex flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="flex items-center gap-2.5 text-20 font-semibold text-fg">
-              <FlaskConical aria-hidden className="h-5 w-5 text-muted" strokeWidth={1.75} />
+              <FlaskConical aria-hidden className="h-5 w-5 text-brand" strokeWidth={1.75} />
               Eval Lab
             </h2>
             <Badge tone="positive" dot>
@@ -146,7 +154,7 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
               <ArrowRight aria-hidden className="h-4 w-4" />
             </Link>
           </div>
-        </Card>
+        </article>
       </section>
 
       <section id="architecture" className="space-y-5">
@@ -162,26 +170,22 @@ export default function Overview({ snapshot }: { snapshot: LabSnapshot }) {
 
       <section id="stack" className="space-y-5">
         <SectionHeader anchor="stack" title="Tech stack" description="What runs in this repo today, and what is only in the target design." />
-        <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
           {STACK_CHIPS.map((group) => (
-            <div key={group.group}>
-              <h3 className="mb-2 text-14 font-medium text-muted">{group.group}</h3>
-              <ul className="flex flex-wrap gap-1.5">
+            <div key={group.group} className="border-t border-line pt-4">
+              <h3 className="mb-2 text-16 font-semibold">{group.group}</h3>
+              <ul className="space-y-1 text-15 text-muted">
                 {group.items.map((item) => (
-                  <li key={item} className="rounded-pill border border-line bg-surface px-2.5 py-1 text-14 text-fg">
-                    {item}
-                  </li>
+                  <li key={item}>{item}</li>
                 ))}
               </ul>
             </div>
           ))}
-          <div>
-            <h3 className="mb-2 text-14 font-medium text-muted">Target design, not shipped</h3>
-            <ul className="flex flex-wrap gap-1.5">
+          <div className="border-t border-dashed border-line-strong pt-4">
+            <h3 className="mb-2 text-16 font-semibold">Target design, not shipped</h3>
+            <ul className="space-y-1 text-15 text-muted">
               {NOT_SHIPPED.map((item) => (
-                <li key={item} className="rounded-pill border border-dashed border-line-strong px-2.5 py-1 text-14 text-muted">
-                  {item}
-                </li>
+                <li key={item}>{item}</li>
               ))}
             </ul>
           </div>

@@ -41,7 +41,7 @@ typography:
   ui: "Inter (next/font, --font-sans); headings 600, sentence case"
   numbers: "JetBrains Mono 400/500/600 (next/font, --font-mono), tabular-nums, numbers and code only"
   wordmark: "QuantPilot in Inter 600, letter-spacing -0.02em"
-  scale: "tick 12 (axis ticks only), 14 secondary, 15-16 body, 20, 28, 40"
+  scale: "tick 12 (axis ticks only), 14 secondary, 15-16 body, 20, 28, 40, fluid 24–52 page titles"
 spacing: "4/8 px grid; content max width 1200 px"
 radius: { control: "10px", card: "12px", pill: "9999px" }
 motion: { fast: "150ms", base: "200ms", ease: "cubic-bezier(0.16, 1, 0.3, 1)" }
@@ -55,12 +55,12 @@ Applies to the shell and the three main pages: `/` (Overview), `/research` and `
 
 - A reviewer should see the workflow, the evidence and the uncertainty. Charts show CIs; verdicts say "no clear effect" when an interval includes 0.
 - Every number on a page comes from the committed snapshot JSON or an API response. Components format values; they never invent them.
-- The accent blue is only for primary buttons, links, focus rings and the selected toggle or segment. Everything else is neutral. Positive, negative and warn carry meaning (effect direction, verification status, errors) and are not decoration.
-- No decoration effects: no glow, neon, scanlines, grid or CRT backgrounds, pixel fonts, glitch text or mascots.
+- Accent blue identifies actions, focus, selection, the grounded series and the shared graph motif. Positive, negative and warn carry meaning (effect direction, verification status, errors) and are not decoration.
+- Overview's `WorkflowAtlas` walks through Event → Entity → Relationship → Market → Research → Verification → Report. Its SVG terrain and node positions illustrate the workflow, not measurements. Each stage is a named button with a caption and previous/next controls. Eval Lab and Research use decorative `SignalField` paths and orbits outside the accessibility tree. No glow, neon, scanlines, grid or CRT backgrounds, pixel fonts, glitch text or mascots.
 - Headings are Inter 600 in sentence case, never all caps. Letter-spaced labels are allowed only for tiny section eyebrows.
 - Type scale: body text is 15–16 px, secondary text (labels, captions, notes, badges, tooltips, mono footnotes) is 14 px, and 12 px (`text-tick`) is used only for chart axis ticks. `frontend/lib/labPolish.test.ts` scans the redesigned components and fails on any 12 px text class or SVG text under 12 px.
 - Verdicts are plain language: "Clear effect (95% CI)" when the interval does not include 0, "No clear effect" when it does. The chip is a focusable button whose tooltip gives the exact difference and CI.
-- Motion is functional only: 150–200 ms colour and transform transitions on hover, toggles and tab changes. `prefers-reduced-motion` turns transitions and smooth scrolling off.
+- Controls use short colour and transform transitions. The atlas rises and traces its route once; the other hero illustrations settle with a 4.5 s path trace and tilt on hover or focus. Nothing loops or delays reading. `prefers-reduced-motion` keeps the illustrations static and disables transitions and smooth scrolling.
 
 ## Themes
 
@@ -90,11 +90,14 @@ Coloured badges have a tinted border and coloured text but no fill. A 6% tint pu
 
 `frontend/qa/capture-lab.mjs` captures `/`, `/research` (offline) and `/lab` at 1440 and 390 px in both themes and runs axe-core (WCAG 2.0–2.2 A/AA plus best practice) on each.
 
+`frontend/qa/check-bench.mjs` checks alignment and overflow at seven widths from 320 to 1440 px, both motion preferences, expanded Lab sections and legacy navigation and accessibility. Run against a local production preview from `frontend/` with `SHOT_BASE=http://127.0.0.1:3000 node qa/check-bench.mjs`. Both scripts accept `BROWSER_CHANNEL=chrome`; `SHOT_DIR` redirects the captures to a review directory.
+
 ## Charts
 
 - Grounded is the accent blue with a circle marker and a solid line; ungrounded is neutral grey with a square marker and a dashed line. The two greys and blues also differ in lightness, but the shape and dash are what keep the arms distinct without colour; a DOM test checks the marker shapes and the legend dash.
 - Forest plot: opens on gpt-4o-mini with four rows (hallucinated sells, hold rate, trade validity, shared-rules validity); "Show all metrics" reveals the rest, and the model toggle stays. Filled marker and a coloured "Clear effect (95% CI)" chip (positive when grounding helps, negative when it hurts) when the interval does not include 0; hollow marker and a neutral "No clear effect" chip otherwise. The zero line is dashed and the axis is shared across model views. Each row is focusable and has a tooltip with arm rates, the difference, the CI and n.
 - Daily trend: the line is a trailing 5-session average (drawn once 3 of the 5 days have data); the daily values are faint dots (35% opacity) that keep the circle and square shapes, with a `<title>` giving the rate and n. A note under the chart says "Line = 5-day average".
+- Session replay: the play button advances through the selected model and metric's sorted session dates, stops on the last date and never starts automatically. The crosshair, date, per-arm rate, sample size and trailing mean follow the same selection. The range input supports touch and keyboard inspection. Missing observations stay `n/a`; zero is a measured value. The replay reads aggregated daily observations, not individual trades.
 - Cycle outcomes: ok is a neutral mark, format errors are warn, infrastructure losses are negative, excluded is grey; segments are separated by a 1 px gap.
 - Charts are hand-built SVG and HTML; there is no chart library. SVG colours use the same CSS variables, so charts switch with the theme.
 

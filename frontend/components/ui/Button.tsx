@@ -5,8 +5,9 @@ import { cn } from "@/lib/utils";
 type Variant = "primary" | "secondary" | "ghost";
 
 const BASE =
-  "inline-flex min-h-10 items-center justify-center gap-2 rounded-control px-4 text-14 font-medium " +
-  "transition-colors duration-fast ease-out-expo disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-4 py-2 text-center text-14 font-medium " +
+  "transition-colors duration-fast ease-out-expo disabled:cursor-not-allowed disabled:opacity-50 " +
+  "[&>svg]:shrink-0 motion-safe:[&>.lucide-arrow-right]:transition-transform motion-safe:hover:[&>.lucide-arrow-right]:translate-x-1";
 
 const VARIANT: Record<Variant, string> = {
   primary: "bg-brand text-brand-ink hover:bg-brand-hover disabled:hover:bg-brand",

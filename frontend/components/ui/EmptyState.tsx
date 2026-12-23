@@ -9,6 +9,7 @@ export function EmptyState({
   children,
   tone = "neutral",
   className,
+  actionsClassName,
   role,
 }: {
   icon?: LucideIcon;
@@ -17,6 +18,7 @@ export function EmptyState({
   children?: ReactNode;
   tone?: "neutral" | "error";
   className?: string;
+  actionsClassName?: string;
   role?: "status" | "alert";
 }) {
   return (
@@ -36,7 +38,7 @@ export function EmptyState({
       )}
       <h2 className="text-20 font-semibold text-fg">{title}</h2>
       {description && <div className="mt-2 max-w-[60ch] text-16 leading-relaxed text-muted">{description}</div>}
-      {children && <div className="mt-5 space-y-4">{children}</div>}
+      {children && <div className={cn("mt-5 space-y-4", actionsClassName)}>{children}</div>}
     </div>
   );
 }

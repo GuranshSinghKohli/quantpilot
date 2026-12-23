@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import HomeIntro from "@/components/overview/HomeIntro";
 import Overview from "@/components/overview/Overview";
 import AppShell, { SourceChip } from "@/components/shell/AppShell";
 import { loadStaticSnapshot } from "@/lib/labFile";
@@ -12,7 +13,15 @@ export const metadata: Metadata = {
 export default function Page() {
   const snapshot = loadStaticSnapshot();
   return (
-    <AppShell title="Overview" source={<SourceChip state="static" label={`Static snapshot · ${snapshot.meta.experiment_id}`} />}>
+    <AppShell
+      title="Overview"
+      source={
+        <>
+          <HomeIntro />
+          <SourceChip state="static" label={`Static snapshot · ${snapshot.meta.experiment_id}`} />
+        </>
+      }
+    >
       <Overview snapshot={snapshot} />
     </AppShell>
   );

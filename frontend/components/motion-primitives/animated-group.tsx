@@ -37,18 +37,18 @@ export function AnimatedGroup({
     const node = root.current;
     if (!node || reduced) return;
     const items = Array.from(node.children);
-    gsap.fromTo(
+    const entrance = gsap.fromTo(
       items,
-      { opacity: 0, y: 10 },
+      { y: 10 },
       {
-        opacity: 1,
         y: 0,
-        duration: 0.45,
-        stagger: 0.06,
+        duration: 0.3,
+        stagger: { amount: 0.2 },
         ease: "expo.out",
         overwrite: true,
       }
     );
+    return () => { entrance.revert(); };
   }, [children, reduced]);
 
   return (

@@ -3,6 +3,7 @@
 import { ArrowRight, CornerDownLeft, RefreshCw, Search, ServerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell, { SourceChip } from "@/components/shell/AppShell";
+import { SignalField } from "@/components/shell/SignalField";
 import { Badge, type Tone } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
@@ -129,26 +130,29 @@ export default function ResearchDesk({
 
   return (
     <AppShell title="Research" source={chip}>
-      <div className="mx-auto max-w-[860px] space-y-8">
-        <header className="space-y-3">
-          <h1 className="text-28 font-semibold text-fg sm:text-40">Research agent</h1>
-          <p className="max-w-[68ch] text-16 leading-relaxed text-muted">
+      <div className="space-y-8 [overflow-wrap:anywhere]">
+        <header className="bench-hero lg:py-4">
+          <div className="hero-title justify-between">
+            <h1 className="hero-copy">Research agent</h1>
+            <SignalField scene="research" />
+          </div>
+          <p className="hero-copy mt-4 max-w-[64ch] text-pretty text-16 leading-relaxed text-muted">
             Ask about a company, technology or market move. Findings keep their verification status and source URLs. A
             market window is a measured return, not a cause.
           </p>
         </header>
 
-        <form onSubmit={onSubmit} className="space-y-3" aria-describedby="research-status">
+        <form onSubmit={onSubmit} className="space-y-4" aria-describedby="research-status">
           <label htmlFor="research-query" className="sr-only">
             Research question
           </label>
           <div
             className={cn(
-              "flex items-center gap-2 rounded-card border bg-surface p-1.5 pl-4 shadow-subtle transition-colors duration-fast",
-              "border-line-strong focus-within:border-brand/60"
+              "grid grid-cols-[auto_1fr] items-center gap-2 rounded-card border bg-surface p-2 shadow-subtle transition-colors duration-fast sm:grid-cols-[auto_1fr_auto]",
+              "border-line-strong focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/30"
             )}
           >
-            <Search aria-hidden className="h-5 w-5 shrink-0 text-muted" />
+            <Search aria-hidden className="ml-2 h-5 w-5 text-muted" />
             <input
               ref={input}
               id="research-query"
@@ -163,14 +167,13 @@ export default function ResearchDesk({
             <button
               type="submit"
               disabled={disabled}
-              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-control bg-brand px-4 text-14 font-medium text-brand-ink transition-colors duration-fast hover:bg-brand-hover disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted"
+              className="col-span-full inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-brand px-4 text-14 font-medium text-brand-ink transition-colors duration-fast hover:bg-brand-hover disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted sm:col-span-1"
             >
               {busy ? "Running" : "Run research"}
               <CornerDownLeft aria-hidden className="hidden h-4 w-4 sm:block" />
             </button>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-14 text-muted">Try</span>
+          <div className="grid gap-2 lg:grid-cols-3" role="group" aria-label="Example research questions">
             {EXAMPLE_PROMPTS.map((prompt) => (
               <button
                 key={prompt}
@@ -179,8 +182,9 @@ export default function ResearchDesk({
                   setQuery(prompt);
                   input.current?.focus();
                 }}
-                className="max-w-full truncate rounded-pill border border-line bg-surface px-3 py-1.5 text-left text-14 text-fg transition-colors duration-fast hover:border-line-strong hover:bg-raised"
+                className="group flex min-h-11 items-start gap-2 rounded-control border border-line bg-surface px-4 py-3 text-left text-14 leading-relaxed text-fg transition-colors duration-fast hover:border-brand/50 hover:bg-raised"
               >
+                <ArrowRight aria-hidden className="mt-1 h-4 w-4 shrink-0 text-brand motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
                 {prompt}
               </button>
             ))}
@@ -196,7 +200,7 @@ export default function ResearchDesk({
 
         {health === "checking" && (
           <div className="space-y-3" aria-hidden>
-            <Skeleton className="h-5 w-64" />
+            <Skeleton className="h-5 w-64 max-w-full" />
             <Skeleton className="h-24 w-full rounded-card" />
           </div>
         )}
@@ -205,6 +209,8 @@ export default function ResearchDesk({
           <EmptyState
             icon={ServerOff}
             role="status"
+            className="border-solid bg-surface xl:grid xl:grid-cols-2 xl:gap-x-10 xl:py-8"
+            actionsClassName="xl:col-start-2 xl:row-span-4 xl:row-start-1 xl:mt-0"
             title="The research agent needs the backend running."
             description="Research runs LangGraph agents against Postgres through the FastAPI service. Start it locally, then check again. If the API runs elsewhere, set NEXT_PUBLIC_API_URL."
           >
@@ -258,7 +264,7 @@ function ResultSection({ title, children }: { title: string; children: React.Rea
 
 function Result({ model, polling }: { model: ResearchDeskModel; polling: boolean }) {
   return (
-    <article className="space-y-8" data-testid="research-result">
+    <article className="max-w-[860px] space-y-8" data-testid="research-result">
       <Card>
         <p className="text-16 leading-relaxed text-fg">{model.query}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
