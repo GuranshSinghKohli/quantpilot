@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.engine.url import make_url
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -359,48 +359,36 @@ def test_alembic_check_reports_no_drift() -> None:
         engine.dispose()
 
 
-def test_other_local_database_is_refused_and_has_no_league_schema() -> None:
+def test_other_local_database_is_refused_and_has_no_league_schema(monkeypatch) -> None:
     quantpilot = make_url(_url())
     assert quantpilot.host in {"localhost", "127.0.0.1", "::1"}
     assert quantpilot.database == "quantpilot_test"
     other_url = quantpilot.set(database="roadsafety").render_as_string(hide_password=False)
-    admin = create_engine(_url(), isolation_level="AUTOCOMMIT")
-    other = create_engine(other_url)
+    engine = _engine(_url())
     try:
-        with admin.connect() as conn:
-            conn.execute(text("DROP DATABASE IF EXISTS roadsafety"))
-            conn.execute(text("CREATE DATABASE roadsafety"))
-        with other.connect() as conn:
+        before = _league_tables(engine)
+        public = _fingerprint(engine)
+        # Exercise the post-connect guard on our own test connection only.
+        # A misrouted connection reports an unexpected database name.
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT current_database()")) == TEST_DATABASE
+
+            @event.listens_for(conn, "before_cursor_execute", retval=True)
+            def wrong_name(_conn, _cursor, statement, params, _context, _many):
+                assert statement == "SELECT current_database()"
+                return "SELECT 'roadsafety'::name", params
+
             with pytest.raises(LeagueDatabaseRefused, match="roadsafety"):
                 assert_league_database(conn)
-        with pytest.raises(LeagueDatabaseRefused, match="roadsafety"):
-            command.upgrade(_config(other_url), "head")
-        with other.connect() as conn:
-            schema = conn.execute(
-                text(
-                    """
-                    SELECT 1
-                    FROM information_schema.schemata
-                    WHERE schema_name = 'league'
-                    """
-                )
-            ).scalar()
-        assert schema is None
-        print("roadsafety: migration refused, schema league absent")
+        # The URL guard must refuse before opening *any* connection.
+        with monkeypatch.context() as patch:
+            patch.setattr(Engine, "connect", lambda *_: pytest.fail("attempted to connect to another database"))
+            with pytest.raises(LeagueDatabaseRefused, match="roadsafety"):
+                command.upgrade(_config(other_url), "head")
+        assert _league_tables(engine) == before
+        assert _fingerprint(engine) == public
     finally:
-        other.dispose()
-        with admin.connect() as conn:
-            conn.execute(
-                text(
-                    """
-                    SELECT pg_terminate_backend(pid)
-                    FROM pg_stat_activity
-                    WHERE datname = 'roadsafety' AND pid <> pg_backend_pid()
-                    """
-                )
-            )
-            conn.execute(text("DROP DATABASE IF EXISTS roadsafety"))
-        admin.dispose()
+        engine.dispose()
 
 
 def test_0004_rejects_a_non_positive_split_and_downgrades() -> None:
