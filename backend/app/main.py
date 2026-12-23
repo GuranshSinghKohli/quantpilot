@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 import logging
 import time
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 
@@ -186,9 +186,11 @@ async def health() -> HealthResponse:
     )
 
 
-@app.get("/ready", response_model=ReadyResponse)
-async def ready() -> ReadyResponse:
+@app.get("/ready", response_model=ReadyResponse, responses={503: {"model": ReadyResponse}})
+def ready(response: Response) -> ReadyResponse:
     payload = readiness_payload()
+    if payload["status"] != "ok":
+        response.status_code = 503
     return ReadyResponse(**payload)
 
 

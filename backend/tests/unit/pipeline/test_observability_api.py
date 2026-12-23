@@ -27,18 +27,21 @@ def test_health_is_ok_without_kafka_or_lake(monkeypatch):
     assert called == []
 
 
-def test_ready_reports_pipeline_without_requiring_it():
+def test_ready_reports_pipeline_without_requiring_it(monkeypatch):
+    # Isolate optional outages from the migration state of the test database.
+    monkeypatch.setattr("app.services.readiness.probe_database", lambda: "ok")
+    monkeypatch.setattr("app.services.readiness.probe_migrations", lambda: ("revision", True))
+    monkeypatch.setattr("app.services.readiness.probe_redis", lambda: "memory")
+    monkeypatch.setattr("app.services.readiness.is_draining", lambda: False)
+    monkeypatch.setattr("app.pipeline.ops.probes.probe_kafka", lambda: "unavailable")
+    monkeypatch.setattr("app.pipeline.ops.probes.probe_lake", lambda: "unavailable")
+    monkeypatch.setattr("app.graph.store.probe_neo4j", lambda: "unavailable")
     res = client.get("/ready")
     assert res.status_code == 200
     body = res.json()
-    assert body["database"] in {"ok", "error"}
-    assert "kafka" in body and "lake" in body and "neo4j" in body
-    assert body["kafka"] in {"ok", "unavailable", "unconfigured"}
-    assert body["lake"] in {"ok", "unavailable"}
-    assert body["neo4j"] in {"ok", "unavailable", "unconfigured"}
-    # A down Kafka broker must not by itself make readiness fail.
-    if body["database"] == "ok" and body["migrations_current"] and body["redis"] in {"ok", "memory"}:
-        assert body["status"] == "ok"
+    assert body["database"] == "ok"
+    assert body["kafka"] == body["lake"] == body["neo4j"] == "unavailable"
+    assert body["status"] == "ok"
 
 
 def test_metrics_is_prometheus_and_low_cardinality():

@@ -5,6 +5,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import DBAPIError, DisconnectionError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app import config as app_config
 from app.mcp_client import MCPClientError, MCPUnavailableError
@@ -34,9 +36,43 @@ def _error_payload(error: str, detail: str, *, public: bool = True) -> Dict[str,
     ).model_dump()
 
 
+def _database_unavailable(exc: BaseException | None) -> bool:
+    if isinstance(exc, (DisconnectionError, PoolTimeout)):
+        return True
+    if not isinstance(exc, DBAPIError):
+        return False
+    if exc.connection_invalidated:
+        return True
+    # PostgreSQL connection exceptions, shutdown/startup, or exhausted connections.
+    state = getattr(exc.orig, "pgcode", None) or getattr(exc.orig, "sqlstate", None)
+    if state:
+        return state.startswith("08") or state in {"57P01", "57P02", "57P03", "53300"}
+    # A refused connection has no server SQLSTATE and no statement. Don't treat
+    # arbitrary OperationalErrors during execution as an outage.
+    return isinstance(exc, (OperationalError, InterfaceError)) and exc.statement is None
+
+
+def _database_error_response() -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content=_error_payload("database_unavailable", "Database temporarily unavailable"),
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(DBAPIError)
+    @app.exception_handler(DisconnectionError)
+    @app.exception_handler(PoolTimeout)
+    async def database_exception_handler(request: Request, exc: Exception):
+        if not _database_unavailable(exc):
+            raise exc
+        return _database_error_response()
+
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
+        # Investigation routes wrap upstream failures with `raise ... from exc`.
+        if exc.status_code >= 500 and _database_unavailable(exc.__cause__):
+            return _database_error_response()
         code = exc.detail if isinstance(exc.detail, str) else "request_error"
         return JSONResponse(
             status_code=exc.status_code,
