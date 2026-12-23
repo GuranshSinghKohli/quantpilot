@@ -2,10 +2,10 @@
 
 A session's grouped close is requested only when :func:`eod_available` is
 true: 00:30 ET on the next calendar day. The session close is not enough.
-A date that already has a row is not requested again. Splits cover
-``[today - lookback, today + lookahead]`` on every call so an announced
-ratio inside the forward window still lands. A ticker that already has
-``split_status`` does not suppress that request.
+A date that already has a row is not requested again. Scheduled refreshes
+always request splits for ``[today - lookback, today + lookahead]`` so an
+announced ratio inside the forward window still lands. A replay can reuse
+the day's completed split refresh independently of missing closes.
 
 ``required`` is the set of dates a replay cannot run without (the session
 itself and its style-window closes). When every required date is already
@@ -16,7 +16,8 @@ reset, timeout) on any other date is logged, counted as
 ``skipped_not_available`` with that status, and does not abort the caller.
 The same failure on a required date raises :class:`MarketDataUnavailable`
 and the message names the date and the status. An auth failure still aborts.
-Splits are still requested on every call.
+The splits request covers one window. A network failure is optional only
+if that window contains no required date.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
 
 from app.league.config import LeagueSettings
 from app.league.market.daily_closes import (
@@ -35,6 +38,7 @@ from app.league.market.daily_closes import (
     store_closes,
     store_splits,
 )
+from app.league.models import SplitStatus
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +112,15 @@ def split_window(today: date, settings: LeagueSettings) -> tuple[date, date]:
     return start, end
 
 
+def _splits_complete(session, universe: set[str], today: date) -> bool:
+    count = session.scalar(
+        select(func.count()).select_from(SplitStatus).where(
+            SplitStatus.ticker.in_(universe), SplitStatus.status == "complete", SplitStatus.refreshed_on == today
+        )
+    )
+    return count == len(universe)
+
+
 def refresh_market(
     session,
     client,
@@ -119,7 +132,7 @@ def refresh_market(
     settings: LeagueSettings | None = None,
     required: frozenset[date] | set[date] | None = None,
 ) -> RefreshReport:
-    """Fetch missing closes and always refresh splits. The caller passes ``as_of``."""
+    """Fetch missing closes and refresh splits unless today's replay already has them."""
     if as_of.tzinfo is None:
         raise ValueError("as_of must be timezone-aware")
     desk = settings if settings is not None else LeagueSettings()
@@ -173,12 +186,37 @@ def refresh_market(
                 session.commit()
                 dates.append(cursor)
         cursor -= timedelta(days=1)
-    fetched = fetch_splits(client, start, end, universe, base_url=base_url)
-    store_splits(session, fetched, tickers)
-    session.commit()
+    if needed is not None and _splits_complete(session, universe, today):
+        return RefreshReport(
+            close_calls=close_calls, split_calls=0, closes_inserted=inserted, close_dates=tuple(dates),
+            skipped_not_available=skipped, skipped=tuple(skipped_rows),
+        )
+    split_calls = 0
+    try:
+        fetched = fetch_splits(client, start, end, universe, base_url=base_url)
+    except Exception as exc:
+        if not _network(exc):
+            raise
+        label = _network_label(exc)
+        required_day = today if needed is None else max(
+            (day for day in needed if start <= day <= end), default=None
+        )
+        if required_day is not None:
+            raise MarketDataUnavailable(
+                f"{required_day.isoformat()} is required (splits {start} to {end}) "
+                f"and the provider status is {label}: {exc}"
+            ) from exc
+        # One window failed, not one request per execution date.
+        skipped += 1
+        skipped_rows.append((today, label))
+        logger.warning("splits %s to %s skipped_not_available status=%s: %s", start, end, label, exc)
+    else:
+        split_calls = fetched.calls
+        store_splits(session, fetched, tickers, refreshed_on=today)
+        session.commit()
     return RefreshReport(
         close_calls=close_calls,
-        split_calls=fetched.calls,
+        split_calls=split_calls,
         closes_inserted=inserted,
         close_dates=tuple(dates),
         skipped_not_available=skipped,

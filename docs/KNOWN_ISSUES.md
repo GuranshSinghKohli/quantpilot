@@ -1,14 +1,16 @@
 # Known issues
 
-## Lake writer: `hash_mismatch` case lands a valid message
+## League replay: run one batch per experiment at a time
 
-`tests/unit/pipeline/test_lake_writer_and_publisher.py::test_permanent_failures_go_to_the_dlq_and_are_committed[<lambda>-hash_mismatch]` fails on `main` (`55a91b7`) and on `league-week1`. The rest of that file passes.
+Before resuming, confirm the previous batch has stopped. `recover_interrupted` assumes it is the only writer for those books. It deletes `running` replay claims for the session that own no orders or rationales. A second batch can mistake an active claim for an interrupted one and run the same slot again.
 
-The case expects `DEAD_LETTERED` / `hash_mismatch`. It tries to tamper the published market message by replacing the bytes `"volume":10000` with `"volume":10001`. The writer instead returns `LANDED` with no failure reason.
+## eval-v3: returns leak
 
-The published JSON does not contain those bytes. Volume is a six-decimal `Decimal`, and the wire value is `"volume":"10000.000000"`. The replace matches nothing, so the message is unchanged and the hash still agrees with the record.
+Ungrounded twins saw returns for tickers reached by candidate graph paths even though they did not see those paths. The prompt now limits returns to news tickers, holdings and tickers on paths shown to that agent. The fix came after [eval-v3](./EVAL_RESULTS.md#limitations), so the original comparison still has this limitation.
 
-Not a League bug. Fix it on its own branch.
+## eval-v3: few accepted orders used graph paths
+
+Only 12 accepted orders used a graph path across the 30 eval-v3 sessions (the sum of `grounding_kind path` counts in the daily reports). Direct news citations are counted separately. The grounded-versus-ungrounded comparison does not isolate the effect of following a graph path.
 
 ## Research cue extractor still matches substrings
 

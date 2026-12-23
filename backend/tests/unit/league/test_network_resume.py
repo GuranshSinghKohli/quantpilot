@@ -28,7 +28,7 @@ from app.league.llm import RATE_LIMIT_TRIES, HTTPResult, LeagueLLMError, RunSpen
 from app.league.market import refresh as refresh_module
 from app.league.market.daily_closes import SplitFetch
 from app.league.market.refresh import MarketDataUnavailable, refresh_market
-from app.league.models import AgentCycle, DailyClose, EquitySnapshot, Order, Position, Rationale
+from app.league.models import AgentCycle, DailyClose, EquitySnapshot, Order, Position, Rationale, SplitStatus
 from app.league.replay_t1 import ReplayReport, recover_interrupted, required_close_dates
 from app.league.repo.bars import upsert_bars
 from app.league.repo.types import BarInput
@@ -59,16 +59,42 @@ def _dropped_errors() -> list[BaseException]:
 # --- 1. LLM transport: transient errors are retried, then provider -------------
 
 
+@pytest.mark.parametrize("model", [GPT, "openai:gpt-4o-mini"])
 @pytest.mark.parametrize("dropped", _dropped_errors(), ids=lambda exc: type(exc).__name__)
-def test_a_dropped_connection_is_retried_with_backoff(dropped) -> None:
+def test_a_dropped_connection_is_retried_with_backoff(model, dropped) -> None:
     slept: list[float] = []
     script = Transport([dropped, HTTPResult(200, _payload())])
-    client, _tracer = _client(GPT, script, sleep=slept.append, max_retries=None)
+    client, _tracer = _client(model, script, sleep=slept.append, max_retries=None)
     result = _call(client)
     assert result.data.action == "hold"
     assert len(script.calls) == 2
     assert slept == [1.0]
     assert result.retries == 1
+
+
+@pytest.mark.parametrize("model, cap", [("ollama/qwen2.5:7b", None), ("ollama:llama3.1", 3)])
+@pytest.mark.parametrize(
+    "failure, error_type",
+    [
+        (TimeoutError("timed out"), "provider"),
+        (ConnectionResetError("reset"), "provider"),
+        (HTTPResult(503, {}), "provider"),
+        (HTTPResult(429, {}), "rate_limit"),
+    ],
+)
+def test_ollama_gets_one_transport_try(model, cap, failure, error_type) -> None:
+    slept: list[float] = []
+    script = Transport([failure, HTTPResult(200, _payload(provider="ollama"))])
+    client, _tracer = _client(model, script, keys={}, sleep=slept.append, max_retries=cap)
+    with pytest.raises(LeagueLLMError) as caught:
+        _call(client)
+    assert caught.value.error_type == error_type
+    assert caught.value.retries == 0
+    if isinstance(failure, OSError):
+        assert caught.value.network_retries == 0
+        assert "after 1 try" in str(caught.value)
+    assert len(script.calls) == 1
+    assert slept == []
 
 
 @pytest.mark.parametrize("dropped", _dropped_errors(), ids=lambda exc: type(exc).__name__)
@@ -249,6 +275,7 @@ def test_a_parallel_replay_whose_model_calls_all_drop_finishes_the_day() -> None
 # --- 2. Grouped-daily refresh -----------------------------------------------------
 
 _RF = "ZZNET"
+_SECOND = "ZZNETB"
 _D = date(2024, 6, 14)
 _AS_OF = datetime(2024, 6, 18, 1, 0, tzinfo=_NY)
 
@@ -261,6 +288,7 @@ def refresh_db():
         finally:
             session.rollback()
             session.execute(delete(DailyClose).where(DailyClose.ticker == _RF))
+            session.execute(delete(SplitStatus).where(SplitStatus.ticker.in_((_RF, _SECOND))))
             session.commit()
 
 
@@ -289,9 +317,9 @@ def _patch_market(monkeypatch, grouped):
     return requested, splits
 
 
-def _refresh(session, required):
+def _refresh(session, required, tickers=(_RF,)):
     return refresh_market(
-        session, None, (_RF,), _AS_OF, CALENDAR, base_url="https://api.massive.com",
+        session, None, tickers, _AS_OF, CALENDAR, base_url="https://api.massive.com",
         settings=LeagueSettings(), required=required,
     )
 
@@ -310,6 +338,69 @@ def test_no_grouped_close_is_requested_when_every_needed_date_is_stored(refresh_
     assert report.close_calls == 0
     assert report.skipped_not_available == 0
     assert len(splits) == 1
+
+
+@pytest.mark.parametrize("second_status, expected_calls", [("complete", 0), ("ambiguous", 1), (None, 1)])
+def test_cached_replay_needs_complete_split_status_for_every_ticker(
+    refresh_db, monkeypatch, second_status, expected_calls
+) -> None:
+    required = required_close_dates(CALENDAR, _D)
+    _store(refresh_db, required)
+    refresh_db.add(SplitStatus(ticker=_RF, status="complete", refreshed_on=_AS_OF.date()))
+    if second_status is not None:
+        refresh_db.add(SplitStatus(ticker=_SECOND, status=second_status, refreshed_on=_AS_OF.date()))
+    refresh_db.commit()
+    requested, splits = _patch_market(monkeypatch, _dns_down)
+    report = _refresh(refresh_db, required, (_RF, _SECOND, _RF))
+    assert requested == []
+    assert len(splits) == report.split_calls == expected_calls
+    assert report.skipped == ()
+
+
+def test_stale_split_status_is_refreshed_once_per_day(refresh_db, monkeypatch) -> None:
+    required = required_close_dates(CALENDAR, _D)
+    _store(refresh_db, required)
+    refresh_db.add(SplitStatus(ticker=_RF, status="complete", refreshed_on=_AS_OF.date() - timedelta(days=1)))
+    refresh_db.commit()
+    store = refresh_module.store_splits
+    requested, splits = _patch_market(monkeypatch, _dns_down)
+    monkeypatch.setattr(refresh_module, "store_splits", store)
+    assert _refresh(refresh_db, required).split_calls == 1
+    assert refresh_db.get(SplitStatus, _RF).refreshed_on == _AS_OF.date()
+    assert _refresh(refresh_db, required).split_calls == 0
+    assert len(splits) == 1 and not requested
+
+
+def test_partial_close_history_still_refreshes_splits_with_complete_ticker_status(refresh_db, monkeypatch) -> None:
+    required = required_close_dates(CALENDAR, _D)
+    _store(refresh_db, required - {_D})
+    refresh_db.add(SplitStatus(ticker=_RF, status="complete"))
+    refresh_db.commit()
+    requested, splits = _patch_market(monkeypatch, lambda day: ([], 1))
+    report = _refresh(refresh_db, required)
+    assert _D in requested
+    assert not (set(requested) & (required - {_D}))
+    assert len(splits) == report.split_calls == 1
+
+
+def test_optional_split_window_network_failure_is_counted_once_without_storing(refresh_db, monkeypatch) -> None:
+    required = required_close_dates(CALENDAR, date(2024, 6, 10))
+    _store(refresh_db, required)
+    monkeypatch.setattr(refresh_module, "fetch_splits", lambda *a, **kw: _dns_down(None))
+    report = _refresh(refresh_db, required)
+    assert report.skipped_not_available == 1
+    assert report.skipped == ((_AS_OF.date(), "network:ConnectError"),)
+    assert report.split_calls == 0
+    assert refresh_db.get(SplitStatus, _RF) is None
+
+
+def test_required_split_window_network_failure_stops_even_if_closes_are_stored(refresh_db, monkeypatch) -> None:
+    required = required_close_dates(CALENDAR, _D)
+    _store(refresh_db, required)
+    monkeypatch.setattr(refresh_module, "fetch_splits", lambda *a, **kw: _dns_down(None))
+    with pytest.raises(MarketDataUnavailable, match="2024-06-14 is required.*splits.*network:ConnectError"):
+        _refresh(refresh_db, required)
+    assert refresh_db.get(SplitStatus, _RF) is None
 
 
 def test_a_network_failure_on_an_optional_date_is_skipped_not_available(refresh_db, monkeypatch) -> None:
