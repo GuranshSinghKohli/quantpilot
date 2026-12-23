@@ -275,6 +275,8 @@ def _per_model(rows: Sequence[TwinDay]) -> list[dict]:
                     "action_units": total(side, "action_units1"),
                     "sell_proposals": total(side, "sells1"),
                     "nonhold_proposals": total(side, "nonholds1"),
+                    "shadow_rows": _denominator(side, "unsupported_claim_rate"),
+                    "action_shadow_rows": _denominator(side, "action_unsupported_claim_rate"),
                     "cycles": total(side, "cycles"),
                     "eligible": total(side, "eligible"),
                     "infra": total(side, "infra"),

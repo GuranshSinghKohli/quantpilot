@@ -9,6 +9,7 @@ import {
   FOREST_PRIMARY,
   LAB_STATIC_PATH,
   armEntry,
+  armRates,
   ciPp,
   costLabel,
   count,
@@ -18,6 +19,8 @@ import {
   headlineModel,
   isLabSnapshot,
   pairedMetric,
+  pct,
+  pp,
   sellChangeLabel,
   type LabSnapshot,
 } from "../../lib/lab.ts";
@@ -32,6 +35,68 @@ function snapshot(): LabSnapshot {
 }
 
 afterEach(cleanup);
+
+test("both UIs and both documents agree with the snapshot's per-sell rates and paired interval", () => {
+  const data = snapshot();
+  const model = headlineModel(data);
+  const pair = pairedMetric(data.paired, model, "sell_state_hallucination")!;
+  const rates = (["grounded", "ungrounded"] as const).map(arm =>
+    pct(armEntry(data, model, arm)!.rates.sell_state_hallucination)
+  );
+  const claim = `${rates.join(" vs ")} of its sell proposals (paired ${data.meta.bootstrap.ci_level * 100}% CI ${pp(pair.ci_low).replace(" pp", "")} to ${pp(pair.ci_high)}).`;
+  const { rerender } = render(<LabDashboard snapshot={data} source="static" />);
+  const lab = screen.getByTestId("headline").textContent!;
+  rerender(<Overview snapshot={data} />);
+  const overview = screen.getByTestId("headline-card").textContent!;
+  for (const text of [lab, overview, ...["README.md", "docs/EVAL_RESULTS.md"].map(file =>
+    readFileSync(path.resolve("..", file), "utf8"))]) {
+    assert.ok(text.includes(claim), claim);
+  }
+});
+
+test("all published paired table cells round the source fraction once", () => {
+  const data = snapshot();
+  const results = readFileSync(path.resolve("..", "docs/EVAL_RESULTS.md"), "utf8");
+  const parts = results.split("## Mistral Small 24B");
+  let cells = 0;
+  for (const [i, part] of parts.entries()) {
+    const model = i ? data.meta.models.find(m => m.startsWith("mistralai/"))! : headlineModel(data);
+    for (const row of part.split("\n").filter(line => /^\| [a-z_]+(?: \(| \|)/.test(line))) {
+      const [label, ...values] = row.split("|").slice(1, -1).map(s => s.trim());
+      const metric = label.split(" ")[0];
+      const pair = pairedMetric(data.paired, model, metric)!;
+      const digits = values.at(-2)!.split(".")[1].split(" ")[0].length;
+      const expected = [
+        ...(!i ? (["grounded", "ungrounded"] as const).map(arm =>
+          pct(armEntry(data, model, arm)!.rates[metric], digits)) : []),
+        pp(pair.estimate, digits),
+        ciPp(pair.ci_low, pair.ci_high, digits).replace(/ pp$/, ""),
+      ];
+      assert.deepEqual(values.map(v => v.split(" (")[0]), expected, `${model}: ${metric}`);
+      cells += values.length;
+    }
+  }
+  assert.equal(cells, 44); // 14 CI cells each contain two bounds.
+});
+
+test("unsupported-claim tooltips count only eligible shadow rows", () => {
+  const data = snapshot();
+  const { container } = render(<LabDashboard snapshot={data} source="static" />);
+  const forest = within(screen.getByTestId("forest-plot"));
+  fireEvent.click(forest.getByRole("button", { name: /Show all metrics/ }));
+  for (const [metric, gpt, mistral, name] of [
+    ["unsupported_claim_rate", 2469, 1529, "shadow rows"],
+    ["action_unsupported_claim_rate", 1468, 1529, "non-hold shadow rows"],
+  ] as const) {
+    const tooltip = container.querySelector(`li[data-metric="${metric}"] [data-testid="forest-tooltip"]`)!;
+    assert.ok(tooltip.textContent?.includes(`${count(gpt)} ${name}`));
+    const rows = armRates(data, null, metric);
+    assert.deepEqual(rows.map(r => r.groundedUnits + r.ungroundedUnits), [mistral, gpt]);
+  }
+  const incomplete = structuredClone(data);
+  Reflect.deleteProperty(incomplete.per_model[0], "shadow_rows");
+  assert.equal(isLabSnapshot(incomplete), false);
+});
 
 test("the Postgres summary and snapshot cost contract renders as a lower bound", () => {
   // Validated against real view rows in test_lab_cost_contract_excludes_unknown_attempts_from_summary_and_snapshot.

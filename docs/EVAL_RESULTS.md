@@ -12,7 +12,7 @@ on a replay. It is not financial advice, and P&L is not a result.
 | Item | Value |
 |---|---|
 | Window | 30 XNYS sessions, 2026-10-16 to 2026-11-27 |
-| Mode | T+1 replay of end-of-day Massive data, evaluation schedule (five slots per session, top-5 impact events per slot) |
+| Mode | T+1 replay of end-of-day Massive data, evaluation schedule (up to five slots per session, top-5 impact events per slot) |
 | Roster | `config/arena_roster_cloud.csv`: 12 agents = 2 models × 3 styles (news_driven, momentum, contrarian) × grounded/ungrounded, risk `balanced`, $1,000 paper book each |
 | Models | `openai/gpt-4o-mini`, `mistralai/mistral-small-24b-instruct-2501` (via OpenRouter) |
 | Twins | A grounded agent is shown candidate Neo4j paths from the news to tickers and must cite a news id plus a valid path (or a direct news ticker). Its ungrounded twin gets the same news, book and rules with no paths; its claims are checked afterwards by a shadow graph link |
@@ -44,10 +44,10 @@ The paired block bootstrap resamples whole session dates (10,000 resamples, seed
 | sell_state_hallucination (sells of a ticker not held / sell proposals) | 7.83% | 27.54% | −19.71 pp | [−28.75, −9.95] |
 | action_state_hallucination (secondary: same errors per trade) | 1.64% | 4.13% | −2.49 pp | [−4.24, −0.75] |
 | sell_share (sell proposals / recorded non-hold proposals) | 20.99% | 15.00% | +5.99 pp | [+0.40, +12.02] |
-| hold_rate | 55.7% | 25.3% | +30.4 pp | [+25.6, +35.2] |
+| hold_rate | 55.7% | 25.3% | +30.4 pp | [+25.6, +35.1] |
 | validity (same rules for both arms) | 85.4% | 84.8% | +0.6 pp | [−2.9, +4.4] |
 | action_validity (trades only, same rules) | 67.0% | 79.7% | −12.7 pp | [−18.6, −6.6] |
-| action_unsupported_claim_rate | 53.7% | 48.7% | +5.0 pp | [−2.1, +12.0] |
+| action_unsupported_claim_rate | 53.6% | 48.7% | +5.0 pp | [−2.1, +12.0] |
 | format_error | 0.0% | 0.0% | 0.0 pp | [0.0, 0.0] |
 
 ### Confound check
@@ -74,8 +74,8 @@ The paired rates and intervals on this page use the first reason, not the broade
 
 ### Other findings
 
-- Grounded gpt-4o-mini holds far more often (25% → 56%).
-- On the same rules, validity shows no effect (+0.6 pp, interval includes zero).
+- Grounded gpt-4o-mini holds far more often (25.3% → 55.7%).
+- On the same rules, validity shows no clear difference (+0.6 pp, interval includes zero).
 - The trades a grounded agent does make pass the shared checks less often (−12.7 pp). Fewer
   trades, but not cleaner ones.
 
@@ -118,8 +118,8 @@ zero. The old number is still printed as `validity_arm_rules` and is not compare
 - **Two small, cheap models.** Mistral never holds, so its hold-rate comparison is empty.
 - **Many comparisons.** Eight original paired metrics plus two post-hoc sell checks across three groups, with no multiple-comparison
   correction.
-- **Infra exclusions.** 191 cycles (mostly Mistral provider errors) are left out of every
-  denominator.
+- **Infra exclusions.** The 191 excluded cycles comprise 152 rate limits, 34 timeouts,
+  four provider errors and one truncated response.
 - **Replay, not live.** T+1 replay of end-of-day data with simulated fills is not live trading.
   Provider seeds are not a determinism guarantee.
 - **Universe and labels.** Today's constituents are replayed into the past (survivorship bias),

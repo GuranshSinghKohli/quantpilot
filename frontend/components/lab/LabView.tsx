@@ -55,7 +55,7 @@ export default function LabView({
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const body: unknown = await response.json();
-        if (!isLabSnapshot(body)) throw new Error("unexpected response shape");
+        if (!isLabSnapshot(body) || !body.per_model?.length) throw new Error("unexpected response shape");
         setLoad({ phase: "ready", snapshot: body, source: "api", notice: null });
       })
       .catch((error: unknown) => {

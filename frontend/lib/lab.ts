@@ -32,6 +32,8 @@ export interface ArmEntry {
   action_units: number;
   sell_proposals: number;
   nonhold_proposals: number;
+  shadow_rows: number;
+  action_shadow_rows: number;
   cycles: number;
   eligible: number;
   infra: number;
@@ -269,6 +271,8 @@ export function armEntry(snapshot: LabSnapshot, model: string, arm: Arm): ArmEnt
 }
 
 export function denominatorName(metric: string): string {
+  if (metric === "unsupported_claim_rate") return "shadow rows";
+  if (metric === "action_unsupported_claim_rate") return "non-hold shadow rows";
   if (metric === "sell_state_hallucination") return "sell proposals";
   if (metric === "sell_share") return "non-hold proposals";
   return metric.startsWith("action_") ? "trades" : "proposals";
@@ -276,6 +280,8 @@ export function denominatorName(metric: string): string {
 
 function denominator(metric: string, entry: ArmEntry | undefined): number {
   if (!entry) return 0;
+  if (metric === "unsupported_claim_rate") return entry.shadow_rows;
+  if (metric === "action_unsupported_claim_rate") return entry.action_shadow_rows;
   if (metric === "sell_state_hallucination") return entry.sell_proposals;
   if (metric === "sell_share") return entry.nonhold_proposals;
   return metric.startsWith("action_") ? entry.action_units : entry.units;
@@ -526,6 +532,11 @@ export function isLabSnapshot(value: unknown): value is LabSnapshot {
   return (
     candidate.schema === LAB_SCHEMA &&
     !!candidate.meta &&
+    (candidate.per_model === undefined || (Array.isArray(candidate.per_model) && candidate.per_model.every((row) =>
+      Number.isInteger(row?.shadow_rows) && row.shadow_rows >= 0 &&
+      Number.isInteger(row.action_shadow_rows) && row.action_shadow_rows >= 0 &&
+      row.action_shadow_rows <= row.shadow_rows
+    ))) &&
     Array.isArray(candidate.paired) &&
     Array.isArray(candidate.per_twin) &&
     Array.isArray(candidate.caveats)

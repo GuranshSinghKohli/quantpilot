@@ -133,6 +133,8 @@ def test_rates_meta_and_audit_come_from_rate_and_total() -> None:
     assert meta["prompt_versions"] == ["pg", "pu"]
     grounded_a = [row for row in rows if row.llm_model == "m-a" and row.grounding_enabled]
     [entry] = [e for e in snap["per_model"] if e["model"] == "m-a" and e["arm"] == "grounded"]
+    assert entry["shadow_rows"] == total(grounded_a, "linked1") + total(grounded_a, "unlinked1")
+    assert entry["action_shadow_rows"] == total(grounded_a, "action_linked1") + total(grounded_a, "action_unlinked1")
     assert set(entry["rates"]) == set(METRICS)
     for metric in METRICS:
         expected = rate(grounded_a, metric)
