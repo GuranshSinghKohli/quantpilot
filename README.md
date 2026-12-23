@@ -112,13 +112,16 @@ make migrate
 (cd backend && .venv/bin/alembic -c alembic_league.ini upgrade head)
 ```
 
-Tests (League tests use `quantpilot_test` and refuse the dev database):
+League tests use `quantpilot_test` for Postgres and a separate disposable Neo4j on
+`127.0.0.1:7688` for graph paths. Start that graph before pytest: the path tests
+skip if it is offline. The developer graph on port 7687 is not a substitute.
 
 ```bash
 export T=postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test
+docker compose --env-file /dev/null -f docker-compose.yml --profile league-graph up -d --wait --wait-timeout 120 --no-deps --no-recreate neo4j-league
 DATABASE_URL=$T make migrate
 (cd backend && .venv/bin/alembic -c alembic_league.ini -x url=$T upgrade head)
-(cd backend && .venv/bin/python -m pytest tests/unit/league -q)
+(cd backend && LEAGUE_TEST_DATABASE_URL=$T .venv/bin/python -m pytest tests/unit/league -v -rs)
 make test                                   # full backend suite; external tiers skip without their URLs
 make test-integration TEST_DATABASE_URL=$T  # Postgres tier
 ```
