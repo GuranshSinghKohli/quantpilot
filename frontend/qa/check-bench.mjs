@@ -32,6 +32,13 @@ try {
         }
         const overflow = document.documentElement.scrollWidth - innerWidth;
         if (overflow) problems.push(`overflow ${overflow}px`);
+        for (const link of all('nav[aria-label="On this page"] a')) {
+          const box = link.getBoundingClientRect();
+          const strip = link.closest("nav").getBoundingClientRect();
+          if (box.left < strip.left - 1 || box.right > strip.right + 1) {
+            problems.push(`section link cut off: ${link.textContent}`);
+          }
+        }
         const heading = document.querySelector("main h1").getBoundingClientRect();
         const title = document.querySelector("header.sticky p").getBoundingClientRect();
         if (title.width && title.x !== heading.x) problems.push("misaligned title");

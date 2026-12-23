@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 export const LAB_SECTIONS = [
@@ -15,18 +15,6 @@ export const LAB_SECTIONS = [
 
 export default function SectionNav() {
   const [active, setActive] = useState<string>(LAB_SECTIONS[0].id);
-  const strip = useRef<HTMLUListElement>(null);
-
-  useEffect(() => {
-    const list = strip.current;
-    const item = list?.querySelector<HTMLElement>('[aria-current="location"]');
-    if (!list || !item) return;
-    const left = item.offsetLeft;
-    if (left < list.scrollLeft) list.scrollLeft = left;
-    else if (left + item.offsetWidth > list.scrollLeft + list.clientWidth) {
-      list.scrollLeft = left + item.offsetWidth - list.clientWidth;
-    }
-  }, [active]);
 
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
@@ -49,9 +37,9 @@ export default function SectionNav() {
   return (
     <nav
       aria-label="On this page"
-      className="sticky top-14 z-10 border-b border-line bg-bg"
+      className="border-b border-line bg-bg lg:sticky lg:top-14 lg:z-10"
     >
-      <ul ref={strip} className="relative flex gap-5 overflow-x-auto sm:gap-6">
+      <ul className="flex flex-wrap gap-x-5 sm:gap-x-6">
         {LAB_SECTIONS.map((section) => (
           <li key={section.id}>
             <a
