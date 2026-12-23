@@ -55,11 +55,14 @@ def test_reset_refuses_every_database_except_dev_quantpilot() -> None:
         reset_database_name("postgresql://quantpilot:quantpilot@127.0.0.1:5433/roadsafety")
 
 
-def test_reset_restores_arena_cash_and_keeps_market_rows(league_session) -> None:
+def test_reset_restores_arena_cash_and_keeps_market_rows(league_session, monkeypatch) -> None:
     session, seed, _engine = league_session
     player_id = session.scalar(select(Portfolio).where(Portfolio.id == seed.portfolio_id)).agent_id
     owner = session.get(Agent, player_id).player_id
-    arena = League(name="quantpilot-arena", is_public=False, owner_id=owner, max_members=50)
+    # The README dry run may already own the default arena. Use a separate
+    # namespace so a name lookup cannot select that book instead of this one.
+    arena = League(name=f"reset-{uuid.uuid4()}", is_public=False, owner_id=owner, max_members=50)
+    monkeypatch.setattr("app.league.arena_reset.ARENA_LEAGUE", arena.name)
     session.add(arena)
     session.flush()
     season = Season(
