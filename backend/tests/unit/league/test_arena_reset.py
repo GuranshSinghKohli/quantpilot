@@ -253,7 +253,10 @@ def test_reset_restores_arena_cash_and_keeps_market_rows(league_session, monkeyp
 
 def test_report_lists_rejects_style_drops_grounding_and_p50(league_session) -> None:
     session, seed, _engine = league_session
-    agent = session.scalar(select(Agent))
+    # The report infers its experiment from the first agent. Pair the seeded
+    # portfolio with its own agent, never an arbitrary agent left by the demo.
+    book = session.get(Portfolio, seed.portfolio_id)
+    agent = session.get(Agent, book.agent_id)
     agent.llm_model = "ollama/llama3.1:8b"
     agent.style = "momentum"
     agent.grounding_enabled = True
@@ -272,7 +275,7 @@ def test_report_lists_rejects_style_drops_grounding_and_p50(league_session) -> N
     session.flush()
     other_book = Portfolio(
         agent_id=other.id,
-        season_id=session.get(Portfolio, seed.portfolio_id).season_id,
+        season_id=book.season_id,
         kind="actual",
         cash=Decimal("1000"),
     )
@@ -340,7 +343,7 @@ def test_report_lists_rejects_style_drops_grounding_and_p50(league_session) -> N
     closed = datetime(2026, 11, 27, 21, 0, tzinfo=_UTC)
     report = render_day_report(
         session,
-        [(agent, session.get(Portfolio, seed.portfolio_id)), (other, other_book)],
+        [(agent, book), (other, other_book)],
         session_date=DAY,
         opened=opened,
         closed=closed,
