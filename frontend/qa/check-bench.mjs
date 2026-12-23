@@ -25,6 +25,11 @@ try {
         await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
         const problems = [];
         const all = (selector) => Array.from(document.querySelectorAll(selector));
+        for (const link of document.links) {
+          if (link.origin === location.origin && /^\/(dashboard|investigate|companies|investigations)(\/|$)/.test(link.pathname)) {
+            problems.push(`link to retired route: ${link.href}`);
+          }
+        }
         const overflow = document.documentElement.scrollWidth - innerWidth;
         if (overflow) problems.push(`overflow ${overflow}px`);
         const heading = document.querySelector("main h1").getBoundingClientRect();
@@ -73,22 +78,29 @@ try {
     console.log(`${route}: 7 widths, both motion settings`);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  for (const route of ["/companies/AAPL", "/investigations/example", "/dashboard", "/investigate?tool=history"]) {
+  for (const route of [
+    "/dashboard",
+    "/investigate",
+    "/investigate?tool=history",
+    "/companies/AAPL",
+    "/investigations/42",
+    "/investigations/example",
+    "/investigations/-1", // Former TSLA example, never a stored investigation.
+  ]) {
     await page.goto(base + route, { waitUntil: "networkidle" });
+    await page.waitForURL(new URL("/", base).href, { timeout: 5000 });
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    assert.equal(await nav.locator('[aria-current="page"]').getAttribute("href"), "/");
+    assert.equal(await nav.getByRole("link", { name: "Research" }).getAttribute("href"), "/research");
+    assert.equal(await nav.getByRole("link", { name: "Eval Lab" }).getAttribute("href"), "/lab");
+    assert.equal(await page.getByText(/Invalid investigation|not an investigation id/i).count(), 0);
+    const motion = await page.locator("[data-hero-motion]").first().evaluate(
+      (hero) => hero.getAnimations({ subtree: true }).length
+    );
+    assert.equal(motion, 0, "Reduced motion must also apply after a redirect");
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     failures.push(...axe.violations.map((violation) => `${route}: ${violation.id} ${violation.nodes[0].failureSummary}`));
-    if (route === "/dashboard") {
-      const nav = page.getByRole("navigation", { name: "Departments" });
-      assert.equal(await nav.getByText("Investigate").getAttribute("href"), "/investigate");
-      assert.equal(await nav.getByText("Reports").getAttribute("href"), "/investigate?tool=history");
-    } else if (route.startsWith("/investigate?")) {
-      await page.getByRole("tab", { name: /Reports/, selected: true }).waitFor({ timeout: 5000 });
-      const moving = await page.locator("[aria-label='Receipts collected for this case'] ol > li").evaluateAll(
-        (items) => items.some((item) => item.style.transform || item.style.opacity)
-      );
-      assert.equal(moving, false, "Reduced motion must prevent GSAP from starting on receipts");
-    }
-    console.log(`${route}: ${axe.violations.length} axe violations`);
+    console.log(`${route} → /: ${axe.violations.length} axe violations`);
   }
   assert.deepEqual(failures, []);
 } finally {
