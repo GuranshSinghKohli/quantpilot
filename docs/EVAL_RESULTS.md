@@ -1,8 +1,9 @@
 # Evaluation results: grounded vs ungrounded twins (eval-v3)
 
-eval-v3 is the final experiment of the Agent Arena Evaluation Lab. Every number below is from
+eval-v3 is the final experiment of the Agent Arena Evaluation Lab. The paired results come from
 `scripts/print_lab_summary.py --experiment eval-v3` against the dev database at league revision
-0013 (view `league.lab_twin_days`). The method and metric definitions are in
+0013 (view `league.lab_twin_days`). The holdings and graph-path checks use the underlying replay
+records. The method and metric definitions are in
 [QUANTPILOT_LEAGUE.md section 11](./QUANTPILOT_LEAGUE.md#11-evaluation-lab). This is paper trading
 on a replay. It is not financial advice, and P&L is not a result.
 
@@ -25,8 +26,16 @@ The risk engine and simulator are deterministic Python and the same for both arm
 
 ## Headline: gpt-4o-mini
 
-Grounding cut gpt-4o-mini's sells of stocks it didn't own from 27.5% to 7.8% of sell proposals (about −72%), even though it proposed sells more often (21.0% vs 15.0% of trades). Paired difference −19.7 pp, 95% CI [−28.8, −10.0] pp.
+In a grounded setup, gpt-4o-mini proposed selling stocks it didn't own far less often: 7.8% vs 27.5% of its sell proposals (paired 95% CI −28.8 to −10.0 pp).
 
+> **Read this carefully**
+>
+> - This comparison is observational. Grounding also changed behaviour: gpt-4o-mini held about 2× as often and proposed fewer sells in total (115 vs 138), so its sells may be a different subset. Sells made up 21.0% vs 15.0% of non-hold proposals.
+> - We chose the per-sell metric after the run.
+> - `sell_not_held` counts only the first rejection reason. An earlier check can mask a sell of an unheld stock.
+> - Only 12 accepted orders used graph paths across both models. This measures the grounded setup, not graph reasoning. The eval-v3 returns leak let ungrounded twins see returns for tickers reached through hidden paths.
+
+Paired difference −19.7 pp, 95% CI [−28.8, −10.0] pp.
 The interval is for the absolute difference (grounded minus ungrounded), not the relative reduction.
 The paired block bootstrap resamples whole session dates (10,000 resamples, seed 20261211).
 
@@ -43,7 +52,25 @@ The paired block bootstrap resamples whole session dates (10,000 resamples, seed
 
 ### Confound check
 
-The per-trade decrease (4.1% → 1.6%) could reflect fewer opportunities to make a sell error if the grounded agent mostly proposed buys. We tested that explanation by dividing sell proposals by all recorded non-hold proposals. The grounded arm proposed fewer sells in total, but its sell share was higher: 115/548 versus 138/920 (+6.0 pp, paired 95% CI [+0.4, +12.0] pp). Among sells alone, errors fell from 38/138 to 9/115. A lower sell share cannot explain the result. These counts describe first-attempt proposals, not executed orders.
+The secondary per-trade rate was 4.1% → 1.6% (ungrounded → grounded). The grounded arm proposed fewer sells in total, but sells accounted for a larger share of recorded non-hold proposals: 115/548 versus 138/920 (+6.0 pp, paired 95% CI [+0.4, +12.0] pp). Among sells, the first-reason counts were 9/115 grounded versus 38/138 ungrounded. The higher sell share does not tell us whether the two arms chose comparable opportunities to sell. These are first-attempt proposals, not executed orders.
+
+### Holdings check: first reason vs any rejection reason
+
+For each eligible eval-v3 attempt-1 sell, we checked whether the agent held the ticker **before**
+the decision, regardless of which check rejected the proposal. We matched each recorded action to
+its shadow ticker by position and summed buys minus sells in the agent's actual portfolio using
+`fills.qty` only where `fills.filled_at < agent_cycles.started_at`. Replay processes fills **after**
+the decisions at each slot, so same-slot fills do not count. No split affected these balances.
+
+| Model | Arm | `sell_not_held` first / sells | Unheld under any rejection reason / sells |
+|---|---|---|---|
+| gpt-4o-mini | Grounded | 9/115 | 9/115 |
+| gpt-4o-mini | Ungrounded | 38/138 | 38/138 |
+| Mistral Small 24B | Grounded | 24/50 | 25/50 |
+| Mistral Small 24B | Ungrounded | 26/51 | 26/51 |
+
+All unheld sells were rejected. One grounded Mistral sell failed `ticker_not_in_universe` first.
+The paired rates and intervals on this page use the first reason, not the broader check.
 
 ### Other findings
 

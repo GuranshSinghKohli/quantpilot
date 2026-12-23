@@ -44,6 +44,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { SignalField } from "@/components/shell/SignalField";
 import AuditPanel from "./AuditPanel";
 import ForestPlot, { ForestLegend } from "./ForestPlot";
+import { HeadlineDisclosures } from "./HeadlineDisclosures";
 import { ArmLegend, ArmSwatch, VerdictChip } from "./LabParts";
 import OutcomeBars from "./OutcomeBars";
 import { ARM_COLOR } from "./palette";
@@ -76,6 +77,7 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
         <p className="hero-copy mt-5 max-w-[62ch] text-pretty text-16 leading-relaxed text-fg xl:text-20 xl:leading-relaxed" data-testid="headline">
           {headlineClaim(headline)}
         </p>
+        <HeadlineDisclosures snapshot={snapshot} headline={headline} className="hero-copy mt-4" />
         <p className="hero-copy mt-3 max-w-[72ch] text-pretty text-16 leading-relaxed text-muted">
           Paired difference <span className="num text-fg">{pp(headline.diff?.estimate)}</span>, {headline.ciLevel} CI{" "}
           <span className="num text-fg">{ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)}</span>.{" "}

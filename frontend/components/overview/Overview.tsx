@@ -10,6 +10,7 @@ import {
   type LabSnapshot,
 } from "@/lib/lab";
 import { NOT_SHIPPED, REPO_URL, STACK_CHIPS } from "@/lib/stack";
+import { HeadlineDisclosures } from "@/components/lab/HeadlineDisclosures";
 import { ArmSwatch, VerdictChip } from "@/components/lab/LabParts";
 import { ARM_COLOR } from "@/components/lab/palette";
 import { Badge } from "@/components/ui/Badge";
@@ -33,6 +34,7 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-center">
         <div>
           <p className="text-pretty text-20 font-semibold leading-snug text-fg sm:text-2xl">{headlineClaim(headline)}</p>
+          <HeadlineDisclosures snapshot={snapshot} headline={headline} className="mt-4" />
           <p className="num mt-4 text-14 leading-relaxed text-muted">
             Paired difference {pp(headline.diff?.estimate)}, {headline.ciLevel} CI{" "}
             {ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)} · {count(snapshot.meta.session_dates.count)}{" "}

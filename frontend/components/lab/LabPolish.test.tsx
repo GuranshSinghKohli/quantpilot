@@ -61,16 +61,30 @@ test("visible rates use proposals while tooltips keep the source denominators", 
   }
 });
 
-test("Lab and Overview lead with per-sell rates, paired CI and the sell-share comparison", () => {
+test("Lab and Overview put four visible disclosures directly under the per-sell claim and paired CI", () => {
   const data = snapshot();
   const claim = headlineClaim(hallucinationHeadline(data));
-  assert.match(claim, /27\.5% to 7\.8% of sell proposals \(about −72%\)/);
-  assert.match(claim, /21\.0% vs 15\.0% of trades/);
+  assert.equal(claim, "In a grounded setup, gpt-4o-mini proposed selling stocks it didn't own far less often: 7.8% vs 27.5% of its sell proposals (paired 95% CI −28.8 to −10.0 pp).");
+  function checkDisclosures(heading: HTMLElement) {
+    const callout = heading.nextElementSibling;
+    assert.ok(callout instanceof HTMLElement);
+    assert.equal(callout.closest("details, [hidden], [aria-hidden=true]"), null);
+    within(callout).getByText("Read this carefully");
+    const bullets = within(callout).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    assert.equal(bullets.length, 4);
+    assert.match(bullets[0], /observational.*held about 2× as often.*fewer sells in total \(115 vs 138\).*different subset/);
+    assert.match(bullets[0], /21\.0% vs 15\.0% of non-hold proposals/);
+    assert.match(bullets[1], /per-sell metric after the run/);
+    assert.match(bullets[2], /sell_not_held counts only the first rejection reason/);
+    assert.match(bullets[3], /Only 12 accepted orders used graph paths.*grounded setup, not graph reasoning.*eval-v3 returns leak.*ungrounded twins/);
+  }
   const { rerender } = render(<LabDashboard snapshot={data} source="static" />);
   const hero = screen.getByTestId("headline");
   assert.equal(hero.textContent, claim);
+  checkDisclosures(hero);
   const interval = "95% CI [−28.8, −10.0] pp";
   assert.ok(hero.closest("header")?.textContent?.includes(interval));
+  assert.match(hero.closest("header")?.textContent ?? "", /Mistral Small 24B: no clear effect \(CI /);
   const first = screen.getAllByTestId("metric-tile")[0];
   assert.equal(first.dataset.metric, "sell_state_hallucination");
   assert.ok(first.textContent?.includes("115 sell proposals grounded · 138 sell proposals ungrounded"));
@@ -83,7 +97,7 @@ test("Lab and Overview lead with per-sell rates, paired CI and the sell-share co
   assert.match(rows[1].textContent ?? "", /−60% relative/);
   rerender(<Overview snapshot={data} />);
   const card = screen.getByTestId("headline-card");
-  assert.ok(card.textContent?.includes(claim));
+  checkDisclosures(within(card).getByText(claim));
   assert.ok(card.textContent?.includes(interval));
   assert.match(card.textContent ?? "", /4\.1% → 1\.6%/);
 });

@@ -381,21 +381,36 @@ export function hallucinationHeadline(snapshot: LabSnapshot): HallucinationHeadl
   };
 }
 
-/** Compare proposals, not fills. The sell-share comparison is grounded first. */
+/** Compare proposals, not fills. The interval is for grounded minus ungrounded. */
 export function headlineClaim(headline: HallucinationHeadline): string {
-  const { name, from, to, relative, shareFrom, shareTo, cut } = headline;
-  if (from == null || to == null || headline.diff?.estimate == null) {
+  const { name, from, to, diff, ciLevel, cut } = headline;
+  if (from == null || to == null || diff?.estimate == null) {
     return `${name}'s per-sell error rate is unavailable.`;
   }
-  if (!cut) {
-    const result = !headline.diff.excludes_zero ? "; no clear effect from grounding" : "";
+  if (!cut || diff.ci_low == null || diff.ci_high == null) {
+    const result = !diff.excludes_zero ? "; no clear effect from grounding" : "";
     return `${name}'s hallucinated sells per sell proposal: ${pct(from)} ungrounded vs ${pct(to)} grounded${result}.`;
   }
-  const change = relative == null ? "" : ` (about ${signed(relative * 100, 0)}%)`;
-  const comparison = shareFrom != null && shareTo != null && shareTo > shareFrom
-    ? `, even though it proposed sells more often (${pct(shareTo)} vs ${pct(shareFrom)} of trades)`
+  const interval = `${signed(diff.ci_low * 100, 1)} to ${pp(diff.ci_high)}`;
+  return `In a grounded setup, ${name} proposed selling stocks it didn't own far less often: ${pct(to)} vs ${pct(from)} of its sell proposals (paired ${ciLevel} CI ${interval}).`;
+}
+
+/** Sell counts and shares have different denominators; neither identifies the same set of sells. */
+export function proposalMix(snapshot: LabSnapshot, headline: HallucinationHeadline): string {
+  const { model, shareFrom, shareTo } = headline;
+  const g = armEntry(snapshot, model, "grounded");
+  const u = armEntry(snapshot, model, "ungrounded");
+  const gHold = g?.rates.hold_rate;
+  const uHold = u?.rates.hold_rate;
+  const share = shareTo != null && shareFrom != null
+    ? ` Sells made up ${pct(shareTo)} vs ${pct(shareFrom)} of non-hold proposals.`
     : "";
-  return `Grounding cut ${name}'s sells of stocks it didn't own from ${pct(from)} to ${pct(to)} of sell proposals${change}${comparison}.`;
+  if (!g || !u) return "This comparison is observational. The two arms may have proposed different sets of sells.";
+  const sells = `(${count(g.sell_proposals)} vs ${count(u.sell_proposals)})`;
+  if (gHold != null && uHold != null && uHold > 0 && gHold / uHold >= 1.5 && g.sell_proposals < u.sell_proposals) {
+    return `This comparison is observational. Grounding also changed behaviour: ${headline.name} held about ${Math.round(gHold / uHold)}× as often and proposed fewer sells in total ${sells}, so its sells may be a different subset.${share}`;
+  }
+  return `This comparison is observational. The arms may have proposed different sets of sells ${sells}.${share}`;
 }
 
 /** One clause per model for a metric: effect direction when the CI excludes 0, otherwise "no clear effect". */

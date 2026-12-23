@@ -18,6 +18,7 @@ import {
   pairedMetric,
   pct,
   pp,
+  proposalMix,
   sortTwins,
   type LabSnapshot,
   type TwinEntry,
@@ -53,7 +54,8 @@ test("both published headlines and the confound check agree with the aggregate J
   const paired = `Paired difference ${pp(ci.estimate)}, ${h.ciLevel} CI ${ciPp(ci.ci_low, ci.ci_high)}.`;
   const results = readFileSync(path.resolve("..", "docs/EVAL_RESULTS.md"), "utf8");
   for (const doc of [readFileSync(path.resolve("..", "README.md"), "utf8"), results]) {
-    assert.ok(doc.includes(`${headlineClaim(h)} ${paired}`));
+    assert.ok(doc.includes(`${headlineClaim(h)}\n\n> **Read this carefully**`));
+    assert.ok(doc.includes(paired));
     assert.ok(doc.includes(`${pct(h.tradeFrom)} → ${pct(h.tradeTo)}`));
   }
   const share = pairedMetric(data.paired, h.model, "sell_share")!;
@@ -66,18 +68,22 @@ test("both published headlines and the confound check agree with the aggregate J
   }
 });
 
-test("the claim says 'cut' only when the CI excludes 0 and the estimate is negative", () => {
+test("the claim says 'far less often' only when the CI excludes 0 and the estimate is negative", () => {
   const data = snapshot();
   const h = hallucinationHeadline(data);
-  assert.match(headlineClaim(h), /^Grounding cut .+'s sells of stocks it didn't own .+about −72%/);
+  assert.equal(headlineClaim(h), "In a grounded setup, gpt-4o-mini proposed selling stocks it didn't own far less often: 7.8% vs 27.5% of its sell proposals (paired 95% CI −28.8 to −10.0 pp).");
   const diff = pairedMetric(data.paired, h.model, "sell_state_hallucination");
   assert.ok(diff);
+  diff.ci_low = -0.221;
+  diff.ci_high = -0.012;
+  assert.match(headlineClaim(hallucinationHeadline(data)), /paired 95% CI −22\.1 to −1\.2 pp/);
   diff.excludes_zero = false;
   assert.equal(hallucinationHeadline(data).cut, false);
   assert.match(headlineClaim(hallucinationHeadline(data)), /no clear effect/);
   diff.excludes_zero = true;
   diff.estimate = 0.02;
   assert.equal(hallucinationHeadline(data).cut, false, "a CI above 0 is never a cut");
+  assert.doesNotMatch(headlineClaim(hallucinationHeadline(data)), /far less often/);
 });
 
 test("headline survives a zero ungrounded rate without inventing a percentage", () => {
@@ -95,15 +101,26 @@ test("headline survives a zero ungrounded rate without inventing a percentage", 
   assert.match(headlineClaim(hallucinationHeadline(data)), /unavailable/);
 });
 
-test("sell share comes from the two arms, and missing or reversed shares never say more often", () => {
+test("the disclosure distinguishes counts from sell share and handles missing or reversed comparisons", () => {
   const data = snapshot();
   const g = armEntry(data, headlineModel(data), "grounded")!;
+  const disclosure = () => proposalMix(data, hallucinationHeadline(data));
   g.rates.sell_share = 0.36;
-  assert.match(headlineClaim(hallucinationHeadline(data)), /36\.0% vs 15\.0% of trades/);
+  g.sell_proposals = 101;
+  g.rates.hold_rate = 0.76;
+  assert.match(disclosure(), /held about 3× as often and proposed fewer sells in total \(101 vs 138\)/);
+  assert.match(disclosure(), /36\.0% vs 15\.0% of non-hold proposals/);
   for (const share of [0.1, null]) {
     g.rates.sell_share = share;
-    assert.doesNotMatch(headlineClaim(hallucinationHeadline(data)), /more often/);
+    assert.doesNotMatch(disclosure(), /more often/);
+    if (share == null) assert.doesNotMatch(disclosure(), /Sells made up/);
+    else assert.match(disclosure(), /10\.0% vs 15\.0% of non-hold proposals/);
   }
+  g.sell_proposals = 150;
+  assert.doesNotMatch(disclosure(), /fewer sells/);
+  armEntry(data, headlineModel(data), "ungrounded")!.rates.hold_rate = 0;
+  g.sell_proposals = 101;
+  assert.doesNotMatch(disclosure(), /×|Infinity|NaN/);
 });
 
 test("model findings never call an interval through 0 an effect", () => {

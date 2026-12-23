@@ -4,8 +4,21 @@
 
 - **QuantPilot** is an evidence-driven stock-intelligence platform. Market and news data are ingested through Kafka, processed with PySpark, stored in Postgres, projected into a Neo4j company graph, researched by LangGraph agents and served by FastAPI.
 - **Agent Arena + Eval Lab** runs grounded and ungrounded twin LLM agents (same model, style and rules; only the grounded twin sees Neo4j paths) as paper traders on a T+1 replay of real sessions, then compares them with paired statistics.
-- **[Headline result](./docs/EVAL_RESULTS.md#headline-gpt-4o-mini):** Grounding cut gpt-4o-mini's sells of stocks it didn't own from 27.5% to 7.8% of sell proposals (about −72%), even though it proposed sells more often (21.0% vs 15.0% of trades). Paired difference −19.7 pp, 95% CI [−28.8, −10.0] pp.
-- **Per trade (secondary):** The same errors fell from 4.1% → 1.6% of all non-hold proposals. See the [confound check](./docs/EVAL_RESULTS.md#confound-check) for why the denominator matters.
+
+**[Headline result](./docs/EVAL_RESULTS.md#headline-gpt-4o-mini)**
+
+In a grounded setup, gpt-4o-mini proposed selling stocks it didn't own far less often: 7.8% vs 27.5% of its sell proposals (paired 95% CI −28.8 to −10.0 pp).
+
+> **Read this carefully**
+>
+> - This comparison is observational. Grounding also changed behaviour: gpt-4o-mini held about 2× as often and proposed fewer sells in total (115 vs 138), so its sells may be a different subset. Sells made up 21.0% vs 15.0% of non-hold proposals.
+> - We chose the per-sell metric after the run.
+> - `sell_not_held` counts only the first rejection reason. An earlier check can mask a sell of an unheld stock.
+> - Only 12 accepted orders used graph paths across both models. This measures the grounded setup, not graph reasoning. The eval-v3 returns leak let ungrounded twins see returns for tickers reached through hidden paths.
+
+Paired difference −19.7 pp, 95% CI [−28.8, −10.0] pp.
+
+**Per trade (secondary):** The same errors accounted for 4.1% → 1.6% of all non-hold proposals (ungrounded → grounded). See the [confound check](./docs/EVAL_RESULTS.md#confound-check) for why the denominator matters.
 
 Self-audit: an asymmetric validator (extra checks only the grounded arm could fail) created a false 17-point validity gap. Scoring both arms on shared checks fixed it, and the gap is now 0.6 pp ([details](./docs/EVAL_RESULTS.md#self-audit-the-17-point-gap-that-was-not-real)).
 
