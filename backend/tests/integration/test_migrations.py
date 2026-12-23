@@ -69,3 +69,28 @@ def test_pgvector_extension_is_enabled(pg_engine):
         ).first()
     assert available is not None
     assert installed is not None
+
+
+def test_integration_roundtrip_preserves_league_tables_and_foreign_keys(reference_engine, pg_engine):
+    def fingerprint():
+        with reference_engine.connect() as conn:
+            return conn.exec_driver_sql("""
+                SELECT t.oid, t.relname, fk.oid, fk.conname, pg_get_constraintdef(fk.oid)
+                FROM pg_class t
+                LEFT JOIN pg_constraint fk ON fk.conrelid = t.oid AND fk.contype = 'f'
+                WHERE t.relnamespace = 'league'::regnamespace AND t.relkind IN ('r', 'p')
+                ORDER BY t.relname, fk.conname
+            """).all()
+
+    before = fingerprint()
+    assert any(table == "bars" for _, table, *_ in before)
+    assert any(table == "players" and fk == "fk_players_user_id" for _, table, _, fk, _ in before)
+    assert not inspect(pg_engine).has_schema("league")
+    try:
+        with pg_engine.begin() as conn:
+            command.downgrade(alembic_config(conn), "base")
+        assert "users" not in inspect(pg_engine).get_table_names()
+        assert fingerprint() == before
+    finally:
+        upgrade_to_head(pg_engine)
+    assert fingerprint() == before

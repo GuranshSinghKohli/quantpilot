@@ -4,7 +4,7 @@
 PY        ?= backend/.venv/bin/python
 ALEMBIC   ?= backend/.venv/bin/alembic
 COMPOSE   ?= docker compose
-TEST_DATABASE_URL ?= postgresql://quantpilot:quantpilot@localhost:5432/quantpilot_test
+TEST_DATABASE_URL ?= postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test
 API_URL   ?= http://localhost:8000
 
 # Local MinIO (compose profile "pipeline"). Dev-only placeholders matching
@@ -48,7 +48,7 @@ help:
 	@echo "api               run the API on the host with reload"
 	@echo "test              full backend suite (SQLite; integration tier skipped)"
 	@echo "test-unit         backend/tests/unit only"
-	@echo "test-integration  Postgres tier; needs 'make db' (TEST_DATABASE_URL=$(TEST_DATABASE_URL))"
+	@echo "test-integration  Docker pgvector tier; requires local quantpilot_test at both migration heads"
 	@echo "typecheck         frontend tsc --noEmit"
 	@echo "ready             GET $(API_URL)/ready"
 	@echo "lake-up           MinIO + bucket (versioned), then lake-check"
