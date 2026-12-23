@@ -17,6 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from app.league.local_url import LeagueDatabaseRefused, assert_localhost_database_url
 from app.league.schema_lock import ENV_HELD, SCHEMA_LOCK_KEY
+from tests.unit.league.ci import in_ci
 
 DEFAULT_URL = "postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test"
 TEST_DATABASE = "quantpilot_test"
@@ -29,10 +30,11 @@ def league_schema_lock():
     raw = os.environ.get("LEAGUE_TEST_DATABASE_URL", DEFAULT_URL)
     try:
         url = assert_localhost_database_url(raw)
+        if make_url(url).database != TEST_DATABASE:
+            raise LeagueDatabaseRefused("League tests require quantpilot_test")
     except LeagueDatabaseRefused:
-        yield
-        return
-    if make_url(url).database != TEST_DATABASE:
+        if in_ci():
+            raise
         yield
         return
     engine = create_engine(url, poolclass=NullPool)
@@ -44,6 +46,8 @@ def league_schema_lock():
         if connection is not None:
             connection.close()
         engine.dispose()
+        if in_ci():
+            raise
         yield
         return
     connection.execute(_LOCK, {"key": SCHEMA_LOCK_KEY})

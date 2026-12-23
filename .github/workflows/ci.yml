@@ -12,6 +12,15 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    env:
+      CI: "true"
+      TEST_DATABASE_URL: postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test
+      INVESTIGATIONS_SWEEP_ENABLED: "false"
+      JWT_SECRET_KEY: ci-test-secret
+      OPENAI_API_KEY: ""
+      LANGSMITH_TRACING: "false"
+      SENTRY_DSN: ""
+      OTEL_ENABLED: "false"
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -20,12 +29,25 @@ jobs:
           POSTGRES_PASSWORD: quantpilot
           POSTGRES_DB: quantpilot_test
         ports:
-          - 5432:5432
+          - 127.0.0.1:5433:5432
         options: >-
-          --health-cmd "pg_isready -U quantpilot"
+          --health-cmd "pg_isready -U quantpilot -d quantpilot_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      neo4j-league:
+        image: neo4j:5.26.2-community
+        env:
+          NEO4J_AUTH: neo4j/quantpilot-league-test-only
+          NEO4J_server_memory_heap_initial__size: 256m
+          NEO4J_server_memory_heap_max__size: 512m
+        ports:
+          - 127.0.0.1:7688:7687
+        options: >-
+          --health-cmd "cypher-shell -a bolt://127.0.0.1:7687 -u neo4j -p quantpilot-league-test-only 'RETURN 1;'"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
 
@@ -43,24 +65,34 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
-      - name: Migrations have no drift (alembic check)
+      - name: Public migrations have no drift (alembic check)
         env:
-          DATABASE_URL: postgresql://quantpilot:quantpilot@localhost:5432/quantpilot_test
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
         run: |
           alembic upgrade head
           alembic check
           alembic downgrade base
 
-      - name: Run pytest (unit + API on SQLite, integration on Postgres)
+      - name: Run public pytest (unit + API on SQLite, integration on Postgres)
+        run: python -m pytest tests/ --ignore=tests/unit/league -q
+
+      # Integration tests recreate public. Restore it before League references public.users.
+      - name: League migrations have no drift (alembic check)
         env:
-          TEST_DATABASE_URL: postgresql://quantpilot:quantpilot@localhost:5432/quantpilot_test
-          INVESTIGATIONS_SWEEP_ENABLED: "false"
-          JWT_SECRET_KEY: ci-test-secret
-          OPENAI_API_KEY: ""
-          LANGSMITH_TRACING: "false"
-          SENTRY_DSN: ""
-          OTEL_ENABLED: "false"
-        run: python -m pytest tests/ -q
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: |
+          alembic upgrade head
+          alembic -c alembic_league.ini downgrade base
+          alembic -c alembic_league.ini upgrade head
+          alembic -c alembic_league.ini check
+
+      - name: Run League pytest on Postgres and Neo4j
+        env:
+          LEAGUE_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: python -m pytest tests/unit/league -q -rs --junitxml=league-results.xml
+
+      - name: Allow only the four opt-in League smoke skips
+        run: python -m tests.unit.league.ci league-results.xml
 
   frontend:
     name: Frontend typecheck, lint & build

@@ -1,6 +1,6 @@
 """Path checks against the disposable Neo4j on port 7688.
 
-Skipped when that port is closed. They refuse bolt://localhost:7687.
+When the port is closed, fail in CI and skip locally. Refuse bolt://localhost:7687.
 The fixture graph is created here and deleted here. Nothing is written
 to the developer graph.
 """
@@ -15,6 +15,7 @@ import pytest
 
 from app.league.neo4j_guard import assert_league_neo4j_uri
 from app.league.paths import interest_tickers, rationale_graph_path, resolve_entities, shadow_link, validate_path
+from tests.unit.league.ci import missing_service
 from tests.unit.league.league_neo4j import (
     LEAGUE_NEO4J_PASSWORD,
     LEAGUE_NEO4J_URI,
@@ -28,12 +29,12 @@ ENDED = "2026-11-28T15:00:00+00:00"
 STILL_OPEN = "2026-11-28T15:00:01+00:00"
 
 
-def _port_open() -> bool:
+def _require_neo4j() -> None:
     try:
         with socket.create_connection(("127.0.0.1", 7688), timeout=0.5):
-            return True
+            return
     except OSError:
-        return False
+        missing_service("league Neo4j on 127.0.0.1:7688 is not up")
 
 
 def _id(ticker: str) -> str:
@@ -125,8 +126,7 @@ def _edges():
 
 @pytest.fixture(scope="module")
 def graph():
-    if not _port_open():
-        pytest.skip("league Neo4j on 127.0.0.1:7688 is not up")
+    _require_neo4j()
     uri = assert_league_neo4j_uri(LEAGUE_NEO4J_URI)
     from neo4j import GraphDatabase
 

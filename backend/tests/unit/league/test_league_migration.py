@@ -28,6 +28,7 @@ from app.league.local_url import (
 )
 from app.league.schema_lock import ENV_HELD, lock_for_migration, schema_lock_held_by_this_process, try_schema_lock
 from app.league.models import LeagueBase
+from tests.unit.league.ci import missing_service
 
 INI = Path(__file__).resolve().parents[3] / "alembic_league.ini"
 MIGRATION_0001 = INI.parent / "alembic_league" / "versions" / "0001_league_schema.py"
@@ -86,7 +87,7 @@ def _engine(url: str) -> Engine:
             conn.execute(text("SELECT 1"))
     except OperationalError as exc:
         engine.dispose()
-        pytest.skip(f"local Compose Postgres is not reachable: {exc}")
+        missing_service(f"local Compose Postgres is not reachable: {exc}")
     return engine
 
 
