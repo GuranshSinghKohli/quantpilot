@@ -106,7 +106,7 @@ docs/                    design docs, phase plans and results
 
 ## Quickstart
 
-Requires Python 3.11, [uv](https://github.com/astral-sh/uv), and Docker. Compose Postgres is published on `127.0.0.1:5433`.
+Requires Python 3.11, [uv](https://github.com/astral-sh/uv), Make, Docker Compose v2+ and Node.js with npm (CI uses Node 20). Start at the repo root. Postgres and Redis use localhost ports 5433 and 6379; the test graph uses 7688 and 7478. Reuse existing healthy project containers instead of launching a second stack on the same ports.
 
 ```bash
 # 1. Environment
@@ -117,20 +117,20 @@ cp .env.example .env           # DATABASE_URL=postgresql://quantpilot:quantpilot
 cd ..
 
 # 2. Containers: Postgres 16 (pgvector) + Redis; quantpilot_test is created on first boot
-POSTGRES_PORT=5433 make db
-make graph-up                  # optional: developer Neo4j (needed only for live arena runs)
-
-# 3. Migrations: public schema, then the league schema
-make migrate
-(cd backend && .venv/bin/alembic -c alembic_league.ini upgrade head)
+export POSTGRES_PORT=5433
+make db
+docker compose up -d --wait postgres redis
 ```
 
 League tests use `quantpilot_test` for Postgres and a separate disposable Neo4j on
 `127.0.0.1:7688` for graph paths. Start that graph before pytest: the path tests
-skip if it is offline. The developer graph on port 7687 is not a substitute.
+skip locally if it is offline and fail in CI. The developer graph on port 7687 is not a substitute.
+These steps migrate only `quantpilot_test`. The integration tier starts a second, disposable
+pgvector container on a free loopback port and verifies the original League tables and FKs survive.
 
 ```bash
 export T=postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test
+export DATABASE_URL="$T"
 docker compose --env-file /dev/null -f docker-compose.yml --profile league-graph up -d --wait --wait-timeout 120 --no-deps --no-recreate neo4j-league
 DATABASE_URL=$T make migrate
 (cd backend && .venv/bin/alembic -c alembic_league.ini -x url=$T upgrade head)
@@ -148,7 +148,30 @@ backend/.venv/bin/python scripts/print_lab_summary.py --experiment demo --databa
 
 On an empty test database every slot is `no_news`, so the summary shows zero eligible cycles. The eval-v3 numbers come from `print_lab_summary.py --experiment eval-v3` on a dev database that holds the run; market data and run rows are not committed. Live runs (`scripts/run_arena_batch.py`) need Massive and OpenRouter keys and the seeded graph; see [docs/QUANTPILOT_LEAGUE.md](./docs/QUANTPILOT_LEAGUE.md#11-evaluation-lab).
 
-Research page: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm install && npm run dev`, then open http://localhost:3000/research. Without the API, `/research` shows an offline state with these commands; `/` and `/lab` need no backend.
+### Research page and worker
+
+FastAPI queues the job. A separate worker publishes the Postgres outbox and consumes the Kafka request to run LangGraph. A healthy `/health` alone does not mean jobs will finish. For a local demo, use the migrated test database above and fake model providers; no API keys are needed. An empty database has no research corpus.
+
+Terminal 1, from the repo root (Kafka on port 9092):
+
+```bash
+docker compose --profile pipeline up -d --wait --no-deps kafka
+export DATABASE_URL=postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test
+export KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092 LLM_PROVIDER=fake EMBEDDING_PROVIDER=fake
+cd backend
+.venv/bin/python -m app.pipeline kafka init
+.venv/bin/python -m app.research worker
+```
+
+Leave the worker running (it waits silently when idle). Terminal 2, from the repo root:
+
+```bash
+export DATABASE_URL=postgresql://quantpilot:quantpilot@127.0.0.1:5433/quantpilot_test
+export KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092 LLM_PROVIDER=fake EMBEDDING_PROVIDER=fake
+INVESTIGATIONS_SWEEP_ENABLED=false make api
+```
+
+Terminal 3: `cd frontend && npm ci && npm run dev`. Open http://localhost:3000/research; API docs are at http://localhost:8000/docs. Without the API, Research shows an offline state. `/` and `/lab` need no backend. Stop the foreground processes with Ctrl+C, then `docker compose --profile pipeline stop kafka`.
 
 ## How the evaluation works
 
