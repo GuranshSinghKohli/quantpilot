@@ -6,6 +6,7 @@ import {
   armRates,
   ciPp,
   count,
+  denominatorName,
   forestOrder,
   metricDescription,
   metricLabel,
@@ -125,7 +126,7 @@ export default function ForestPlot({
                 Difference {pp(item.estimate, 2)} · 95% CI {ciPp(item.ci_low, item.ci_high, 2)}
               </p>
               <p className="text-muted">
-                n = {scope.days} paired session days, {count(units)} {item.metric.startsWith("action_") ? "trades" : "units"}
+                n = {scope.days} paired session days, {count(units)} {denominatorName(item.metric)}
                 {item.undefined_resamples > 0 && `, ${count(item.undefined_resamples)} resamples undefined`}
               </p>
             </div>

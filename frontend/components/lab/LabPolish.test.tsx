@@ -120,6 +120,14 @@ test("forest plot opens on gpt-4o-mini with the four key rows; Show all metrics 
   fireEvent.click(toggle);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
   assert.equal(visibleRows().length, total);
+  for (const [metric, denominator] of [
+    ["sell_state_hallucination", "253 sell proposals"],
+    ["sell_share", "1,468 non-hold proposals"],
+  ]) {
+    assert.ok(visibleRows().includes(metric));
+    const row = plot.querySelector(`li[data-metric="${metric}"]`);
+    assert.ok(row?.querySelector('[data-testid="forest-tooltip"]')?.textContent?.includes(denominator));
+  }
   fireEvent.click(within(plot).getByRole("button", { name: "Show key metrics only" }));
   assert.deepEqual(visibleRows(), [...FOREST_PRIMARY]);
 
@@ -127,6 +135,14 @@ test("forest plot opens on gpt-4o-mini with the four key rows; Show all metrics 
   fireEvent.click(within(group).getByRole("radio", { name: "All pairs" }));
   assert.equal(screen.getByTestId("forest-plot").getAttribute("data-scope"), "all");
   assert.deepEqual(visibleRows(), [...FOREST_PRIMARY], "the model toggle keeps the key-metric view");
+  const all = data.paired.find((scope) => scope.model === null);
+  assert.ok(all);
+  const pooled = screen.getByTestId("forest-plot");
+  assert.equal(pooled.querySelectorAll("li[data-metric]").length, all.metrics.length);
+  for (const item of all.metrics) {
+    const row = pooled.querySelector(`li[data-metric="${item.metric}"]`);
+    assert.equal(row?.getAttribute("data-excludes-zero"), String(item.excludes_zero), item.metric);
+  }
 });
 
 test("verdict chips are plain language and their tooltips keep the exact CI", () => {

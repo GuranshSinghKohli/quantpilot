@@ -87,13 +87,16 @@ test("headline and tiles print the headline model's numbers from the JSON", () =
 test("forest plot has one row per paired metric and marks CIs that exclude 0", () => {
   const data = snapshot();
   const html = render();
-  const all = data.paired.find((scope) => scope.model === null);
-  assert.ok(all);
+  const selected = data.paired.find((scope) => scope.model === headlineModel(data));
+  assert.ok(selected);
   const rows = html.match(/data-metric="[^"]+" data-excludes-zero="(true|false)"/g) ?? [];
-  assert.equal(rows.length, all.metrics.length);
+  assert.equal(rows.length, selected.metrics.length);
   assert.equal(rows.length, data.paired_metrics.length);
+  for (const item of selected.metrics) {
+    assert.ok(rows.includes(`data-metric="${item.metric}" data-excludes-zero="${item.excludes_zero}"`));
+  }
   const marked = rows.filter((row) => row.endsWith('"true"')).length;
-  assert.equal(marked, all.metrics.filter((item) => item.excludes_zero).length);
+  assert.equal(marked, selected.metrics.filter((item) => item.excludes_zero).length);
   assert.ok(marked > 0, "eval-v3 has at least one CI that excludes 0");
 });
 
