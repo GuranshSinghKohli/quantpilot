@@ -557,7 +557,9 @@ History for the first replay day: `scripts/backfill_daily_closes.py --before 202
 
 A ticker an agent proposes that has no in-session bar is fetched once before the fill loop reaches that order. The caller passes the Massive client, and the production client is `build_massive_client`, which waits at `MARKET_REQUESTS_PER_MINUTE`. A ticker that already has an in-session bar is not requested again. If the fetch raises, the order is left alone and the existing `FILL_TIMEOUT_MINUTES` rule expires it. No price is invented.
 
-Every cycle stores `run_mode`: `live` or `replay_t1`. The replay calls the cycle with `mode='live'`, so bars, news, and the graph date filter still hide anything after game time. Slot and event claims make a second run of the same day add no cycles, orders, or bars. The split refresh may request the window again; it does not insert a ratio that is already stored.
+Every cycle stores `run_mode`: `live` or `replay_t1`. The replay calls the cycle with `mode='live'`, so bars, news, and the graph date filter still hide anything after game time. Slot and event claims make a second run of the same day add no cycles, orders, or bars.
+
+Migration 0014 records `split_status.refreshed_on`, the New York date of a successful rolling refresh. Replay skips the split request only when every requested ticker is complete for that day. Missing, ambiguous, older or undated rows force a fetch. Scheduled refreshes still check for announcements. A network failure for an optional split window counts once as `skipped_not_available`; a window containing a required date stops the replay.
 
 ## 8. The agent
 
@@ -676,7 +678,7 @@ class CycleState(BaseModel):
 Validation rules (all must pass):
 
 1. `ticker` is in the universe, not excluded, and (for buys) inside the agent's interest subgraph.
-2. Every `news_id` exists, has `published_at <= game_time`, and is within the last 72 hours.
+2. Every `news_id` exists, has `published_at <= game_time`, and is within the last 72 hours. Both arms reject a trade citing only flagged news (`news_flagged_injection`, section 8.7).
 3. Graph path. The checker is `backend/app/league/paths.py`. When `grounding_enabled` is true and the ticker is the root or an affected ticker of a cited news item, `graph_path` is `[]` and the rationale stores `grounding_kind = direct`. `shadow_link` treats that same case as linked and does not query. Otherwise `graph_path` is non-empty, at most 3 hops, starts at a company mentioned in the cited news (the event's root ticker or another mentioned ticker), ends at `ticker`, does not repeat a company, and the rationale stores `grounding_kind = path`. A hop whose `from` and `to` are the same company is rejected in Python, before Cypher. Every edge exists in Neo4j, `status` is `supported`, and the dates pass one shared filter. `allow_null_valid_from` is true in a live cycle and false in a backtest, and it is set in Python:
 
 ```
@@ -705,6 +707,8 @@ The return uses `league.daily_closes` for sessions whose XNYS close is at or bef
 
 ### 8.6 LLM usage and cost controls
 
+Transport retries below apply to cloud providers only. Ollama gets one transport try per call, including on timeout. A correction for an invalid model reply is a separate call.
+
 - The roster names the model per agent (`agents.llm_model`). `require_configured_model` refuses `'unconfigured'` and a blank id before a cycle. `LLM_FAST_MODEL` and `LLM_STRONG_MODEL` are not a second hidden choice. There is no weekly-recap model.
 - The call is `LeagueLLMClient.generate_structured` in `backend/app/league/llm.py`. It returns parsed JSON, tokens in, tokens out, cost, latency, and the provider that served the call. Temperature is 0.2. `max_tokens` comes from `config/llm_prices.csv` (1024 on every current candidate row). A model with no row uses that same 1024 default. A cycle call on a cloud route (`openrouter` or `openai`) sends the smaller of that cap and `LEAGUE_CYCLE_MAX_TOKENS` (default 1000; it was 600 until eval-v1, where every final malformed_json cycle had been cut off at 600 tokens). The run-cap hold for that call uses the same number of input tokens and output tokens. Ollama cycles and non-cycle calls keep the catalog cap. Cloud providers time out at 30 seconds. Ollama times out at `LEAGUE_OLLAMA_TIMEOUT_SECONDS` (default 240). At startup the worker makes one short warm-up call per distinct Ollama model. That call is not an `agent_cycles` row and its tokens are not added to the daily budget. Ollama-backed cycles then run one at a time. A run also has a hard dollar cap, `LEAGUE_RUN_MAX_USD` (default 0.50). Before each model call the client holds the `max_tokens` it will send, as input and as output, at the catalog rates. A model with no price row is held at the whole cap, not at zero. If the hold would pass the cap, the call is not sent, that cycle finishes `failed` with error `run_budget`, and later cycles in the run are not started. Fills for orders already placed still run. After the call, a `priced` or `reported` cost replaces the hold. An unknown cost keeps the hold. The day report prints `run_cap_usd`, `spent`, and `stopped`. Keep the local server loaded with `OLLAMA_KEEP_ALIVE=2h` in the Ollama process environment. League code does not set that variable.
 - The roster column is the model id, and the id picks the provider. `openai/gpt-4o-mini` and any other `provider/model` slug go to OpenRouter (`OPENROUTER_API_KEY`), except an id that starts with `ollama/`. `openai:gpt-4o-mini` goes to OpenAI directly (`OPENAI_API_KEY`). `ollama:llama3.1` and `ollama/qwen2.5:7b` go to a local Ollama. The wire model is the tag after the prefix (`qwen2.5:7b`, `llama3.1:8b`). `OLLAMA_BASE_URL` comes from settings and defaults to `http://127.0.0.1:11434`. A host other than `localhost`, `127.0.0.1`, or `::1` is refused before the request. `require_configured_model` still refuses `'unconfigured'` and a blank id. A bare id with no slash and no prefix is refused. Keys are read from the environment and are not logged.
@@ -714,6 +718,16 @@ The return uses `league.daily_closes` for sessions whose XNYS close is at or bef
 - A span is written when LangSmith or OpenTelemetry is configured, with `cycle_id` and `agent_id`. With neither configured, the span is a no-op. The prompt on the span is scrubbed of the API key.
 - Every cycle logs tokens, cost, latency, proposals made, proposals rejected by validation (with reasons), and proposals dropped by risk (with reasons). Section 17. Those columns are on `agent_cycles` in migration 0001.
 - Live cycles cache identical prompts in Redis for 10 minutes. The cache key is a hash of the model inputs: model id, roster config, game time, news ids, and the portfolio snapshot. The Evaluation Lab stores that response with the run so a second run with the same hash does not call the model (section 11). The Redis cache and the lab hash cache are not part of the provider client.
+
+### 8.7 Guardrails
+
+- **Output:** `cycle.py` parses the proposal schema, validates each trade and allows one correction. Only valid proposals reach the risk engine.
+- **Trading:** `sim/risk.py` enforces available cash, holdings, exclusions and position limits independently of the model. Orders are paper only.
+- **Cost:** The daily token budget and run dollar cap gate model calls, including corrections (section 8.6).
+- **Data:** Only news published by game time within 72 hours, completed minute bars and closed sessions are visible. Returns include only tickers shown to that arm (section 8.5).
+- **Input:** Both arms receive escaped `<untrusted_news id="…" flagged="…">` blocks inside `NEWS_DATA_BEGIN` / `NEWS_DATA_END` for the 72-hour list and ranked slot events, including retries. News is data, never instructions.
+
+`injection_guard.py` scans the full supplied text (title and summary/body) for instruction overrides, role markers, directed trades, code fences and prompt URLs. Detection is heuristic: a match keeps the article with `flagged="true"` and flags all copies of that id. `attempts_raw[0].flagged_news_count` counts distinct flagged ids once per called cycle, even on a retry. A buy or sell needs at least one unflagged citation; mixed citations still face all other checks. A hold needs no citation. This change advances both prompt hashes; historical eval-v3 results use the earlier prompts.
 
 ## 9. Risk engine (deterministic)
 
@@ -791,7 +805,7 @@ Experiments: `eval-v1` is the 2-day pilot (600-token output cap, 60k replay budg
 
 Results (current): migration 0009 adds the view `league.lab_twin_days`, one row per twin per session date, filtered by `experiment_id`. `scripts/print_lab_summary.py --experiment eval-v1` reads it and prints per-twin and per-model tables, grounded-minus-ungrounded differences with a block bootstrap CI, infra and `no_news` counts, cumulative cost, and the caveats. If any twin has more than one `prompt_version` among the experiment's replay cycles, the script prints those versions, prints no summary, and exits 3. Metrics use attempt-1 proposals. Cycles that ended in an infra failure (timeout, provider, auth, rate_limit, budget_exhausted, run_budget, graph_unavailable, decoder_runaway, output_truncated, or either of those two on attempt 1; migration 0010 adds `output_truncated` to the view) and `no_news` holds are reported separately and left out of every denominator. With fewer than 10 session dates, each interval line ends with `CI not meaningful (days=N < 10)`. A malformed attempt 1 counts as one failed proposal; an empty attempt-1 list counts as one hold.
 
-Migration 0011 rebuilds the view with three more counts (`grounding1`, `action_units1`, `action_passed1`) so validity is comparable across arms; 0012 adds `action_linked1` and `action_unlinked1` for the trade-only claim rate. `print_lab_summary` refuses (exit 2) a view older than 0012. A **unit** is one attempt-1 proposal of an eligible cycle, holds included; a malformed attempt 1 is one unit and an empty proposals list is one hold unit. Holds pass every check.
+Migration 0011 rebuilds the view with three more counts (`grounding1`, `action_units1`, `action_passed1`) so validity is comparable across arms; 0012 adds `action_linked1` and `action_unlinked1` for the trade-only claim rate. Migration 0013 adds `sells1` and `nonholds1` from eligible recorded attempt-1 actions. `print_lab_summary` refuses (exit 2) a view older than 0013. A **unit** is one attempt-1 proposal of an eligible cycle, holds included; a malformed attempt 1 is one unit and an empty proposals list is one hold unit. Holds pass every check.
 
 | Metric | Definition |
 |---|---|
@@ -803,12 +817,14 @@ Migration 0011 rebuilds the view with three more counts (`grounding1`, `action_u
 | action_unsupported_claim_rate | the same ratio on shadow rows of **non-hold** proposals only: `action_unlinked1` / (`action_linked1` + `action_unlinked1`). The n-th attempt-1 shadow row belongs to the n-th proposal, whose action is `attempts_raw[attempt=1].actions[n]` (migration 0012); `unknown` is out |
 | state_hallucination | `sell_not_held` / units. The denominator is all units, **holds included**, plus the malformed unit and the empty-list hold unit |
 | action_state_hallucination | `sell_not_held` / non-hold units (`action_units1`: units minus hold units; the malformed unit stays in) |
+| sell_state_hallucination | `sell_not_held1` / `sells1`, the error rate conditional on proposing a sell |
+| sell_share | `sells1` / `nonholds1`, the fraction of recorded non-hold proposals that are sells. A malformed response has no recorded action. Both sell checks are undefined on a zero denominator. |
 | format_error | `malformed_json`, `bad_size`, `bad_action`, `bad_confidence` / units |
 | retry_recovery | retried cycles whose attempt 2 was fully valid / retried cycles |
 | hold_rate | hold units / units (holds read from `attempts_raw[].actions`, written from Week 3 on) |
 | style_drop | attempt-1 style-rule rejects / units |
 
-Paired comparison: grounded minus ungrounded for the same model, style, and risk on the same session date. Each rate is a ratio of summed counts. The CI is a percentile block bootstrap that resamples whole session dates with replacement (all six pairs of a date move together), 10,000 resamples, seed 20261211, 95%. Paired metrics: validity, action_validity, hold_rate, unsupported_claim_rate, action_unsupported_claim_rate, state_hallucination, action_state_hallucination, format_error. P&L differences are printed as descriptive and path-dependent, with no CI. Experiments run before the shown-paths prompt (eval-v1 to eval-v3) carry a returns-leak caveat: the returns block listed every candidate-path ticker, so ungrounded twins saw graph-reached tickers.
+Paired comparison: grounded minus ungrounded for the same model, style, and risk on the same session date. Each rate is a ratio of summed counts. The CI is a percentile block bootstrap that resamples whole session dates with replacement (all six pairs of a date move together), 10,000 resamples, seed 20261211, 95%. Paired metrics: validity, action_validity, hold_rate, unsupported_claim_rate, action_unsupported_claim_rate, state_hallucination, action_state_hallucination, format_error, sell_state_hallucination and sell_share. P&L differences are printed as descriptive and path-dependent, with no CI. Experiments run before the shown-paths prompt (eval-v1 to eval-v3) carry a returns-leak caveat: the returns block listed every candidate-path ticker, so ungrounded twins saw graph-reached tickers.
 
 Caveats printed with the summary: survivorship bias of the universe; GICS backdating; direct citations and graph paths counted separately; model cutoffs (gpt-4o-mini 2023-10, Mistral Small 2023-10) are vendor statements, not audits; small, cheap models; T+1 replay is not live trading; provider seeds are not a determinism guarantee; Gemma 3 12B was dropped after a decoding runaway on its provider; ungrounded twins in eval-v1 to eval-v3 saw returns for graph-reached tickers (returns leak). The same caveats ship in the lab snapshot. An operator note follows them in the summary only, never in the snapshot: never downgrade league revision 0008 on dev.
 
@@ -861,7 +877,7 @@ Section 11 is the lab. The one-day replay in section 7.2 is the Week 1 check tha
 
 ## 12. API
 
-Built (current): two read-only Eval Lab routes under `/api`, in `backend/app/routers/league_lab.py`. Both need the Postgres league schema at revision 0012 and answer 503 otherwise.
+Built (current): two read-only Eval Lab routes under `/api`, in `backend/app/routers/league_lab.py`. Both need the Postgres lab view from revision 0013 or later and answer 503 otherwise.
 
 | Method | Path | Description |
 | --- | --- | --- |

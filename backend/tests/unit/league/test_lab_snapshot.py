@@ -58,12 +58,14 @@ def _rows(days: int = 12) -> list:
             rows.append(
                 _twin_day(day, True, model=model, cycles=5, eligible=5, proposals1=6, passed1=4, grounding1=1,
                           holds1=3, action_units1=3, action_passed1=2, sell_not_held1=offset % 2,
+                          sells1=1, nonholds1=3,
                           linked1=4, unlinked1=2, action_linked1=2, action_unlinked1=1,
                           equity_close=Decimal("1010.5")),
             )
             rows.append(
                 _twin_day(day, False, model=model, cycles=5, eligible=4, infra=1, proposals1=6, passed1=5,
                           holds1=1, action_units1=5, action_passed1=4, sell_not_held1=1 + offset % 2,
+                          sells1=2, nonholds1=5,
                           linked1=3, unlinked1=3, action_linked1=2, action_unlinked1=3,
                           equity_close=Decimal("990")),
             )
@@ -237,7 +239,7 @@ def test_committed_eval_v3_snapshot_is_aggregate_only_and_complete() -> None:
     meta = snap["meta"]
     assert meta["experiment_id"] == "eval-v3"
     assert meta["session_dates"]["count"] == 30
-    assert meta["league_revision"] == "0012"
+    assert meta["league_revision"] == "0013"
     assert meta["git_hash"]
     assert len(meta["prompt_versions"]) == 2
     assert [scope["scope"] for scope in snap["paired"]] == ["all", *meta["models"]]
@@ -247,6 +249,20 @@ def test_committed_eval_v3_snapshot_is_aggregate_only_and_complete() -> None:
     assert snap["pnl"]["descriptive"] is True and snap["pnl"]["ci"] is None
     assert sum(o["ok"] + o["format_error"] for o in snap["outcomes"]) == meta["eligible"]
     assert sum(o["infra"] for o in snap["outcomes"]) == meta["excluded"]["infra"]
+
+
+def test_committed_sell_denominators_and_paired_effects() -> None:
+    snap = json.loads(COMMITTED.read_text())
+    for entry, (bad, sells, nonholds) in zip(
+        snap["per_model"], [(24, 50, 826), (26, 51, 703), (9, 115, 548), (38, 138, 920)], strict=True
+    ):
+        assert (entry["sell_proposals"], entry["nonhold_proposals"]) == (sells, nonholds)
+        assert entry["rates"]["sell_state_hallucination"] == pytest.approx(bad / sells, abs=1e-6)
+        assert entry["rates"]["sell_share"] == pytest.approx(sells / nonholds, abs=1e-6)
+    for scope, expected in zip(snap["paired"], [True, False, True], strict=True):
+        effect = next(m for m in scope["metrics"] if m["metric"] == "sell_state_hallucination")
+        assert effect["excludes_zero"] is expected
+        assert effect["undefined_resamples"] == 0
 
 
 def test_operator_notes_stay_out_of_the_public_snapshot() -> None:
@@ -317,7 +333,7 @@ def test_lab_cost_contract_excludes_unknown_attempts_from_summary_and_snapshot(l
                           generated_at=STAMP, git_hash="abc123", resamples=20)
     contract = json.loads((ROOT / "frontend/qa/lab-cost.fixture.json").read_text())
     assert {k: snap["meta"][k] for k in ("cost_usd", "cost_unknown_cycles")} == contract["meta"]
-    assert contract["label"] == "≥ $0.37"
+    assert contract["label"] == "$0.37 for priced calls; 1 cycle unpriced (cost excluded)"
 
 
 def test_cycle_outcomes_match_the_view_buckets(league_session) -> None:

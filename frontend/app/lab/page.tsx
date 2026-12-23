@@ -3,6 +3,8 @@ import LabView from "@/components/lab/LabView";
 import { labSource } from "@/lib/lab";
 import { loadStaticSnapshot } from "@/lib/labFile";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Eval Lab: does knowledge-graph grounding reduce hallucination? · QuantPilot",
   description:
@@ -10,5 +12,6 @@ export const metadata: Metadata = {
 };
 
 export default function LabPage() {
-  return <LabView initial={loadStaticSnapshot()} source={labSource(process.env.NEXT_PUBLIC_LAB_SOURCE)} />;
+  const source = labSource(process.env.LAB_SOURCE ?? process.env.NEXT_PUBLIC_LAB_SOURCE);
+  return <LabView initial={loadStaticSnapshot()} source={source} />;
 }

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 
 export function usePrefersReducedMotion() {
-  const [reduced, setReduced] = useState(false);
+  // Never start a mount animation before the browser preference is known.
+  const [reduced, setReduced] = useState(true);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");

@@ -37,7 +37,7 @@ export default function ToolsDock({
     const id = window.setTimeout(() => {
       if (lenis) lenis.scrollTo("#tools-dock", { offset: -24 });
       else
-        rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        rootRef.current?.scrollIntoView({ block: "start" });
     }, 50);
     return () => window.clearTimeout(id);
   }, [focusRequest, lenis]);

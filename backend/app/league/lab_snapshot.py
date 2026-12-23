@@ -51,7 +51,7 @@ from app.league.lab_metrics import (
 from app.league.sim.clock import SystemClock
 
 SCHEMA = "lab-snapshot-v1"
-LEAGUE_REVISION = "0012"
+LEAGUE_REVISION = "0013"
 DAILY_METRICS = ("hold_rate", "action_state_hallucination", "action_validity", "unsupported_claim_rate")
 AUDIT_METRICS = ("validity_arm_rules", "validity")
 MAX_STRING = 300
@@ -81,6 +81,8 @@ DEFINITIONS = {
     "action_unsupported_claim_rate": "unlinked / (linked + unlinked) shadow rows of non-hold proposals",
     "state_hallucination": "sells of a ticker not held / units, holds included",
     "action_state_hallucination": "sells of a ticker not held / non-hold units (trades)",
+    "sell_state_hallucination": "sells of a ticker not held / sell proposals",
+    "sell_share": "sell proposals / recorded non-hold proposals (malformed responses excluded)",
     "format_error": "malformed_json, bad_size, bad_action, bad_confidence / units",
     "retry_recovery": "retried cycles that attempt 2 made valid / retried cycles",
     "hold_rate": "hold units / units",
@@ -216,6 +218,8 @@ def _twins(rows: Sequence[TwinDay]) -> list[dict]:
                 "arm": _arm(sample.grounding_enabled),
                 "units": total(members, "proposals1"),
                 "action_units": total(members, "action_units1"),
+                "sell_proposals": total(members, "sells1"),
+                "nonhold_proposals": total(members, "nonholds1"),
                 "cycles": total(members, "cycles"),
                 "infra": total(members, "infra"),
                 "rates": _rates(members),
@@ -263,6 +267,8 @@ def _per_model(rows: Sequence[TwinDay]) -> list[dict]:
                     "arm": _arm(grounded),
                     "units": total(side, "proposals1"),
                     "action_units": total(side, "action_units1"),
+                    "sell_proposals": total(side, "sells1"),
+                    "nonhold_proposals": total(side, "nonholds1"),
                     "cycles": total(side, "cycles"),
                     "eligible": total(side, "eligible"),
                     "infra": total(side, "infra"),

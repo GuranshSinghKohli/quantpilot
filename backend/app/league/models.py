@@ -569,6 +569,7 @@ class SplitStatus(LeagueBase):
 
     ticker: Mapped[str] = mapped_column(Text, primary_key=True)
     status: Mapped[str] = mapped_column(Text, nullable=False)
+    refreshed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class AppliedSplit(LeagueBase):

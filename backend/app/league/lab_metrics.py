@@ -1,6 +1,6 @@
 """Week 3 lab metrics: attempt-1 rates, grounded-minus-ungrounded pairs, and a day-block bootstrap.
 
-Input rows come from ``league.lab_twin_days`` (migration 0012), one per twin
+Input rows come from ``league.lab_twin_days`` (migration 0013), one per twin
 per replay session date. Every rate is a ratio of summed counts, so a day
 with more proposals weighs more. A rate whose denominator is zero is ``None``.
 
@@ -20,6 +20,8 @@ an empty proposals list is one hold unit.
   only (migration 0012)
 - state_hallucination = sell_not_held / units, holds included
 - action_state_hallucination = sell_not_held / non-hold units
+- sell_state_hallucination = sell_not_held / recorded sells
+- sell_share = recorded sells / recorded non-holds (no malformed units)
 - format_error = malformed_json, bad_size, bad_action, bad_confidence / units
 - retry_recovery = retried cycles that attempt 2 made valid / retried cycles
 - hold_rate = holds / units
@@ -57,6 +59,8 @@ METRICS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "action_unsupported_claim_rate": (("action_unlinked1",), ("action_linked1", "action_unlinked1")),
     "state_hallucination": (("sell_not_held1",), ("proposals1",)),
     "action_state_hallucination": (("sell_not_held1",), ("action_units1",)),
+    "sell_state_hallucination": (("sell_not_held1",), ("sells1",)),
+    "sell_share": (("sells1",), ("nonholds1",)),
     "format_error": (("format1",), ("proposals1",)),
     "retry_recovery": (("recovered",), ("retried",)),
     "hold_rate": (("holds1",), ("proposals1",)),
@@ -73,6 +77,8 @@ HEADLINE = (
     "state_hallucination",
     "action_state_hallucination",
     "format_error",
+    "sell_state_hallucination",
+    "sell_share",
 )
 INFRA_ERRORS = (
     "timeout",
@@ -108,13 +114,15 @@ OPERATOR_NOTES = (
 # The same reason lists the view uses for format1 and runaway1.
 FORMAT_REJECTS = ("malformed_json", "bad_size", "bad_action", "bad_confidence")
 RUNAWAY_REJECTS = ("decoder_runaway", "output_truncated")
-# 0011 adds the shared-rules columns and 0012 the trade-only claim columns.
+# 0011 shared rules, 0012 trade-only claims, 0013 recorded sell denominators.
 REQUIRED_COLUMNS = (
     "grounding1",
     "action_units1",
     "action_passed1",
     "action_linked1",
     "action_unlinked1",
+    "sells1",
+    "nonholds1",
 )
 CYCLE_OUTCOMES = ("ok", "format_error", "infra", "no_news", "no_call")
 
@@ -152,6 +160,8 @@ class TwinDay:
     action_passed1: int = 0
     action_linked1: int = 0
     action_unlinked1: int = 0
+    sells1: int = 0
+    nonholds1: int = 0
 
 
 _COUNTS = tuple(
@@ -490,6 +500,8 @@ def _definitions() -> list[str]:
         "proposals (holds out)",
         "  state_hallucination = sell_not_held / units (holds in)",
         "  action_state_hallucination = sell_not_held / non-hold units (holds out)",
+        "  sell_state_hallucination = sell_not_held / sell proposals",
+        "  sell_share = sell proposals / recorded non-hold proposals (malformed responses out)",
     ]
 
 

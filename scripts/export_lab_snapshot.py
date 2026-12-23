@@ -1,6 +1,6 @@
 """Write one experiment's lab snapshot (aggregate JSON) for the static /lab page. Read-only.
 
-Reads ``league.lab_twin_days`` (league revision 0012) and the experiment's
+Reads ``league.lab_twin_days`` (league revision 0013) and the experiment's
 replay cycles, builds the same document as
 ``GET /api/league/lab/{experiment_id}/snapshot``, refuses anything that is not
 an aggregate, and writes it to ``--out``. The database must be localhost.

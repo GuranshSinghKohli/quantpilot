@@ -51,17 +51,18 @@ flowchart LR
   LB -- "events.impact" --> KAF
 ```
 
-The league decision cycle is plain Python, not LangGraph: gather context → propose orders (JSON schema) → validate → deterministic risk check → fill. The Eval Lab reads a Postgres view: a CLI summary, a read-only snapshot API (`GET /api/league/lab/…`) and the `/lab` dashboard, which renders a committed aggregate snapshot. Full design: [docs/QUANTPILOT_LEAGUE.md](./docs/QUANTPILOT_LEAGUE.md) and [ARCHITECTURE.md](./ARCHITECTURE.md).
+In eval-v3, the arena agents are Python agents calling OpenRouter with structured outputs (JSON Schema). Python gathers context, validates proposals, checks risk and simulates fills. **LangGraph powers the research agents**, not the arena. The Eval Lab reads a Postgres view through a CLI summary and a read-only snapshot API (`GET /api/league/lab/…`). The `/lab` dashboard defaults to a committed aggregate snapshot. Full design: [docs/QUANTPILOT_LEAGUE.md](./docs/QUANTPILOT_LEAGUE.md) and [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Tech stack
 
 | Layer | Shipped in this repo |
 |---|---|
-| Ingestion | Kafka 4.3 (KRaft, `confluent-kafka`), Massive and SEC adapters, MinIO/S3 raw lake |
-| Processing | PySpark 4.1 (`local[*]` in one container), pyarrow loader |
+| Ingestion | Kafka 4.3 decouples publishers from storage: the lake writer commits offsets after landing raw events in MinIO/S3 and recording them in Postgres. |
+| Processing | PySpark 4.1 checks and deduplicates raw records in local batch jobs so the PyArrow loader can read validated Parquet. |
 | Storage | PostgreSQL 16 + pgvector, SQLAlchemy 2, Alembic (two migration trees: `public` and `league`) |
-| Graph | Neo4j 5.26 (projection of Postgres entities and relationships) |
-| Agents | LangGraph 0.6 research graph; league agents call `openai/gpt-4o-mini` and Mistral Small 24B via OpenRouter, or Ollama locally |
+| Graph | Neo4j 5.26 projects Postgres entities and relationships so the arena can find and verify paths from news to companies. |
+| Research | LangGraph 0.6 coordinates planning, specialist research, claim verification and conflict resolution before assembling the report. |
+| Arena | Python agents call `openai/gpt-4o-mini` and Mistral Small 24B through OpenRouter in eval-v3. Local runs also support Ollama. |
 | Simulation | XNYS calendar (`exchange-calendars`), next-bar fills, deterministic risk engine |
 | API / UI | FastAPI 0.128, Next.js 14 + TypeScript + Tailwind: overview, research page and Eval Lab |
 | Infra | Docker Compose profiles, Terraform for an AWS staging layout (`infra/terraform`), Prometheus `/metrics` |
@@ -78,7 +79,7 @@ backend/app/research/    LangGraph research agents, outbox worker, evaluation
 backend/app/graph/       Entity resolution and the Postgres → Neo4j projector
 backend/app/routers/     FastAPI routes
 backend/alembic/         public schema migrations
-backend/alembic_league/  league schema migrations (0001 frozen; current head 0012)
+backend/alembic_league/  league schema migrations (0001 frozen; current head 0014)
 backend/tests/           unit, integration (Postgres), kafka, s3, spark, neo4j tiers; unit/league
 scripts/                 arena runners, backfills, graph seeding, lab summary
 config/                  universe, themes, rosters, LLM prices
@@ -138,7 +139,15 @@ Research page: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm i
 2. **Unit:** one attempt-1 proposal (holds included), scored by the same deterministic validator, risk engine and fill simulator on both arms; infra failures are excluded and counted.
 3. **Metrics:** validity on shared checks, hold rate, unsupported-claim rate (shadow graph link for the ungrounded arm), state hallucination (selling a ticker not held), format errors.
 4. **Statistics:** grounded minus ungrounded per session date, percentile block bootstrap over dates (10,000 resamples, fixed seed, 95% CI).
-5. **Run:** eval-v3, 30 XNYS sessions (2026-10-16 to 2026-11-27), T+1 replay, at least $2.32 of model spend (190 cycles returned no usage, so their cost is unknown and not in the sum).
+5. **Run:** eval-v3, 30 XNYS sessions (2026-10-16 to 2026-11-27), T+1 replay. $2.32 for priced calls; 190 cycles unpriced (cost excluded).
+
+## Guardrails
+
+- **Output:** Both arms return structured proposals. Invalid replies get at most one correction before the validator drops invalid proposals.
+- **Trading:** The paper simulator enforces cash, position and risk limits independently of the model.
+- **Cost:** A daily token budget and a per-run dollar cap gate model calls.
+- **Data:** The game clock limits which news, closed sessions and completed price bars agents can see.
+- **Input:** Both arms treat escaped news as data, never instructions. Trades citing only flagged news are rejected. This [guard](./docs/QUANTPILOT_LEAGUE.md#87-guardrails) postdates eval-v3.
 
 ## Frontend
 
@@ -147,7 +156,7 @@ Research page: `make api` (port 8000, docs at `/docs`) and `cd frontend && npm i
 Three pages share one shell (left rail, bottom bar on mobile, a data-source chip and a light/dark theme toggle in the top bar). The light theme is the default; with no saved choice the page follows `prefers-color-scheme`.
 
 - `/` Overview: the headline result computed from the snapshot, links to the research agent and the Eval Lab, the two-lane architecture and the stack split into shipped and not shipped.
-- `/research`: the LangGraph research agent. It checks `GET /health` first; with no backend it shows the commands to start one and disables submit instead of failing on submit.
+- `/research`: the LangGraph research agent. Without a configured API the production build shows setup instructions and disables submit. With an API it checks `GET /health` first.
 - `/lab`: the eval-v3 results.
 
 ![Eval Lab /lab page: question, answer, cost, KPI tiles, forest plot with tooltips, daily trend, cycle outcomes, self-audit, twin-test diagram and twin table](./docs/img/lab-desktop-light.png)
@@ -157,6 +166,8 @@ Full-size review cuts of the same page: [hero and KPIs](./docs/img/lab-desktop-l
 `/lab` opens on gpt-4o-mini. The forest plot starts with hallucinated sells, hold rate, trade validity and shared-rules validity. Select **Show all metrics** for the other rows, or switch models to compare results. Hover or focus a row for the arm rates, confidence interval and sample size. The tile sparklines and daily trend use the same trailing five-session average; faint dots show the daily rates.
 
 For hallucinated sells, relative change is `(grounded rate − ungrounded rate) / ungrounded rate`, omitted when the baseline is zero or unavailable. The paired difference and its 95% CI remain in percentage points. A proposal is one first-attempt unit, including holds; a malformed reply counts as one failed unit and an empty list as one hold. Trade-only rates exclude holds. See the [full definitions](./docs/QUANTPILOT_LEAGUE.md#11-evaluation-lab).
+
+**Show all metrics** also checks whether the result is explained by proposing fewer sells. Among gpt-4o-mini sell proposals, the error rate fell from 38/138 (27.54%) to 9/115 (7.83%), even as sells rose from 15.00% to 20.99% of non-hold proposals. Mistral's per-sell interval includes zero.
 
 The validity self-audit shows the effect of applying the same checks to both arms. Expand outcomes, method, the sortable twin table or caveats for details. P&L is descriptive only, with no CI. All results come from the [aggregate snapshot](./frontend/public/data/lab/eval-v3.json), which is tested to exclude news text, prices and ticker rows.
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ExternalLink, Info } from "lucide-react";
+import { ChevronDown, CirclePlay, ExternalLink, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   EVAL_RESULTS_URL,
@@ -39,6 +39,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Sparkline } from "@/components/ui/Sparkline";
 import { StatTile } from "@/components/ui/StatTile";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { SignalField } from "@/components/shell/SignalField";
 import AuditPanel from "./AuditPanel";
 import ForestPlot, { ForestLegend } from "./ForestPlot";
 import { ArmLegend, ArmSwatch, VerdictChip } from "./LabParts";
@@ -64,58 +65,60 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
     `${count(meta.models.length)} models`,
   ];
   return (
-    <header className="space-y-6">
-      <h1 className="max-w-[24ch] text-28 font-semibold text-fg sm:text-40">
-        Does knowledge-graph grounding reduce hallucination?
-      </h1>
-      <p className="max-w-[62ch] text-16 leading-relaxed text-fg sm:text-20 sm:leading-relaxed" data-testid="headline">
-        {headline.cut ? (
-          <>
-            For {headline.name}, yes: grounding cut hallucinated sells from{" "}
-            <span className="num inline-flex items-center gap-1.5 font-medium">
-              <ArmSwatch arm="ungrounded" />
-              {pct(headline.from)}
-            </span>{" "}
-            to{" "}
-            <span className="num inline-flex items-center gap-1.5 font-medium">
-              <ArmSwatch arm="grounded" />
-              {pct(headline.to)}
-            </span>{" "}
-            of trades
-            {headline.relative != null && <>, about {pct(Math.abs(headline.relative), 0)} fewer</>}.
-          </>
-        ) : (
-          <>
-            For {headline.name}, no clear effect: hallucinated sells were {pct(headline.from)} ungrounded and{" "}
-            {pct(headline.to)} grounded.
-          </>
-        )}
-      </p>
-      <p className="max-w-[80ch] text-16 leading-relaxed text-muted">
-        Paired difference <span className="num text-fg">{pp(headline.diff?.estimate)}</span>, 95% CI{" "}
-        <span className="num text-fg">{ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)}</span>.{" "}
-        {others.map((f) => `${f.text}.`).join(" ")}
-      </p>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-14 text-fg">
+    <header>
+      <div className="bench-hero">
+        <div className="hero-title">
+          <h1 className="hero-copy lab-title">Does knowledge-graph grounding reduce hallucination?</h1>
+          <SignalField scene="lab" />
+        </div>
+        <p className="hero-copy mt-5 max-w-[62ch] text-pretty text-16 leading-relaxed text-fg xl:text-20 xl:leading-relaxed" data-testid="headline">
+          {headline.cut ? (
+            <>
+              For {headline.name}, yes: grounding cut hallucinated sells from{" "}
+              <span className="num inline-flex items-center gap-1.5 font-medium">
+                <ArmSwatch arm="ungrounded" />
+                {pct(headline.from)}
+              </span>{" "}
+              to{" "}
+              <span className="num inline-flex items-center gap-1.5 font-medium">
+                <ArmSwatch arm="grounded" />
+                {pct(headline.to)}
+              </span>{" "}
+              of trades
+              {headline.relative != null && <>, about {pct(Math.abs(headline.relative), 0)} fewer</>}.
+            </>
+          ) : (
+            <>
+              For {headline.name}, no clear effect: hallucinated sells were {pct(headline.from)} ungrounded and{" "}
+              {pct(headline.to)} grounded.
+            </>
+          )}
+        </p>
+        <p className="hero-copy mt-3 max-w-[72ch] text-pretty text-16 leading-relaxed text-muted">
+          Paired difference <span className="num text-fg">{pp(headline.diff?.estimate)}</span>, 95% CI{" "}
+          <span className="num text-fg">{ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)}</span>.{" "}
+          {others.map((f) => `${f.text}.`).join(" ")}
+        </p>
+      </div>
+      <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-14 text-fg">
         {facts.map((fact) => (
-          <span key={fact} className="num flex items-center gap-3">
-            {fact}
-            <span aria-hidden className="text-muted">
-              ·
-            </span>
-          </span>
+          <span key={fact} className="num font-medium">{fact}</span>
         ))}
         <Tooltip content={cost.note} side="bottom" align="end">
           <button
             type="button"
-            className="num inline-flex min-h-8 items-center gap-1.5 rounded-[6px] underline decoration-muted decoration-dotted underline-offset-4"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-[6px] text-left tabular-nums underline decoration-muted decoration-dotted underline-offset-4"
           >
-            {cost.text} model spend
-            <Info aria-hidden className="h-3.5 w-3.5 text-muted" />
+            {cost.text}
+            <Info aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted" />
           </button>
         </Tooltip>
+        <a href="#daily" className="inline-flex min-h-11 items-center gap-2 rounded-control text-15 font-medium text-brand hover:underline hover:underline-offset-4 xl:ml-auto">
+          <CirclePlay aria-hidden size={18} />
+          Replay sessions
+        </a>
       </div>
-      <p className="num text-14 text-muted">
+      <p className="num mt-1 text-pretty text-14 leading-relaxed text-muted">
         {meta.experiment_id} · {meta.session_dates.first} → {meta.session_dates.last} · {count(meta.units)} first-attempt
         proposals · {count(meta.excluded.infra)} infra cycles excluded
       </p>
@@ -126,7 +129,7 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
 function Tiles({ snapshot }: { snapshot: LabSnapshot }) {
   const model = headlineModel(snapshot);
   return (
-    <div className="grid gap-4 xl:grid-cols-3" data-chart="kpi-sparklines">
+    <div className="grid gap-x-4 gap-y-4 min-[1160px]:grid-cols-3 min-[1160px]:gap-y-0" data-chart="kpi-sparklines">
       {TILE_METRICS.map((metric) => {
         const grounded = armEntry(snapshot, model, "grounded");
         const ungrounded = armEntry(snapshot, model, "ungrounded");
@@ -213,7 +216,7 @@ export default function LabDashboard({
   const styles = new Set(snapshot.per_twin.map((twin) => twin.style)).size;
 
   return (
-    <div className="space-y-16" data-testid="lab-dashboard" data-source={source}>
+    <div className="space-y-8" data-testid="lab-dashboard" data-source={source}>
       <Hero snapshot={snapshot} />
 
       {notice && (
@@ -288,10 +291,7 @@ export default function LabDashboard({
                   onChange={setTrendModel}
                 />
               </div>
-              <div className="mb-3">
-                <ArmLegend dashed />
-              </div>
-              <TrendChart series={trend} metric={trendMetric} />
+              <TrendChart key={`${trendModel}:${trendMetric}`} series={trend} metric={trendMetric} />
             </Card>
           </section>
 
@@ -353,7 +353,7 @@ export default function LabDashboard({
             </Disclosure>
             <Disclosure
               title={`All ${snapshot.per_twin.length} twins`}
-              hint="Units, rates, infrastructure losses and descriptive P&L per twin; sortable"
+              hint="Proposals, rates, infrastructure losses and descriptive P&L per twin; sortable"
               data-testid="twins-disclosure"
             >
               <TwinTable snapshot={snapshot} />
@@ -394,7 +394,7 @@ export default function LabDashboard({
         </div>
       </div>
 
-      <footer className="num flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-5 text-14 text-muted">
+      <footer className="num flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-5 text-14 text-muted [overflow-wrap:anywhere]">
         <span>source {source === "api" ? "GET /api/league/lab/…/snapshot" : "static snapshot"}</span>
         <span>schema {snapshot.schema}</span>
         <span>generated {meta.generated_at}</span>

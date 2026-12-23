@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import type { ToolsTab } from "@/components/ToolsDock";
 
 const DEPARTMENTS = [
-  { id: "investigate", label: "Investigate", href: "/" },
+  { id: "investigate", label: "Investigate", href: "/investigate" },
   { id: "dashboard", label: "Dashboard", href: "/dashboard" },
   { id: "lab", label: "Eval Lab", href: "/lab" },
   { id: "history", label: "Reports", tab: "history" as ToolsTab },
@@ -20,13 +20,7 @@ export default function AppRail({
 }) {
   const pathname = usePathname();
   const lenis = useLenis();
-  const onDesk = pathname === "/";
-
-  function goTool(tab: ToolsTab) {
-    onTool?.(tab);
-    if (lenis) lenis.scrollTo("#tools-dock", { offset: -24 });
-    else document.getElementById("tools-dock")?.scrollIntoView({ behavior: "smooth" });
-  }
+  const onDesk = pathname === "/investigate";
 
   return (
     <nav
@@ -46,13 +40,13 @@ export default function AppRail({
                   ? pathname === "/lab"
                   : false;
           const className = cn(
-            "whitespace-nowrap px-3 py-2.5 font-mono text-[0.6875rem]",
+            "inline-flex min-h-11 items-center whitespace-nowrap px-3 py-2.5 text-14 font-medium",
             "hover:bg-caution/10 hover:text-caution hover:shadow-neon",
             active ? "text-caution" : "text-readout",
             i > 0 && "border-l border-hud"
           );
 
-          if (item.id === "dashboard" || item.id === "lab") {
+          if (item.id === "dashboard" || item.id === "lab" || (item.id === "investigate" && !onDesk)) {
             return (
               <li key={item.id} className="flex">
                 <Link href={item.href} className={className} aria-current={active ? "page" : undefined}>
@@ -65,43 +59,34 @@ export default function AppRail({
           if (item.id === "investigate") {
             return (
               <li key={item.id} className="flex">
-                {onDesk ? (
-                  <button
-                    type="button"
-                    className={className}
-                    onClick={() => {
-                      if (lenis) lenis.scrollTo("#move-under-investigation", { offset: -24 });
-                      else
-                        document
-                          .getElementById("move-under-investigation")
-                          ?.scrollIntoView({ behavior: "smooth" });
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                ) : (
-                  <Link href="/" className={className}>
-                    {item.label}
-                  </Link>
-                )}
+                <button
+                  type="button"
+                  aria-current="page"
+                  className={className}
+                  onClick={() => {
+                    if (lenis) lenis.scrollTo("#move-under-investigation", { offset: -24 });
+                    else document.getElementById("move-under-investigation")?.scrollIntoView();
+                  }}
+                >
+                  {item.label}
+                </button>
               </li>
             );
           }
 
-          const tab = "tab" in item ? item.tab : undefined;
           return (
             <li key={item.id} className="flex">
-              {onDesk && tab ? (
+              {onDesk && onTool ? (
                 <button
                   type="button"
                   className={className}
-                  onClick={() => goTool(tab)}
+                  onClick={() => onTool(item.tab)}
                 >
                   {item.label}
                 </button>
               ) : (
                 <Link
-                  href={tab ? `/?tool=${tab}` : "/"}
+                  href={`/investigate?tool=${item.tab}`}
                   className={className}
                 >
                   {item.label}

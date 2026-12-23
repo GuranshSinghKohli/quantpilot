@@ -14,7 +14,7 @@ export function LabSkeleton() {
       <div className="space-y-4">
         <Skeleton className="h-10 w-full max-w-xl" />
         <Skeleton className="h-6 w-full max-w-2xl" />
-        <Skeleton className="h-4 w-80" />
+        <Skeleton className="h-4 w-80 max-w-full" />
       </div>
       <div className="grid gap-4 md:grid-cols-3">
         {[0, 1, 2].map((i) => (

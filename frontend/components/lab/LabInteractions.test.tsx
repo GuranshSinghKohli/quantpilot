@@ -115,14 +115,15 @@ test("cost tooltip states the lower bound from meta", () => {
   const data = snapshot();
   const cost = costLabel(data.meta);
   render(<LabDashboard snapshot={data} source="static" notice={null} />);
-  const button = screen.getByRole("button", { name: new RegExp(`${cost.text.replace(/[$.]/g, "\\$&")} model spend`) });
+  const button = screen.getByRole("button", { name: cost.text });
   const tip = tooltipOf(button);
   assert.equal(tip.hidden, true);
   fireEvent.focus(button);
   assert.equal(tip.hidden, false);
   assert.equal(tip.textContent, cost.note);
   if (data.meta.cost_unknown_cycles > 0) {
-    assert.ok(cost.text.startsWith("≥"));
+    assert.ok(cost.text.endsWith("unpriced (cost excluded)"));
+    assert.match(cost.note, /lower bound/);
     assert.ok(tip.textContent?.includes(String(data.meta.cost_unknown_cycles)));
   }
   fireEvent.blur(button);

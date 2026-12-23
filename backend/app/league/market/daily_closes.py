@@ -318,7 +318,7 @@ def store_closes(session, rows: Sequence[CloseRow], *, feed: str = "massive") ->
     return wrote
 
 
-def store_splits(session, fetched: SplitFetch, tickers: Sequence[str]) -> None:
+def store_splits(session, fetched: SplitFetch, tickers: Sequence[str], *, refreshed_on: date | None = None) -> None:
     """Write ratios and a status for every requested ticker. Ambiguous stores no ratio."""
     from decimal import Decimal as _Decimal
 
@@ -356,18 +356,19 @@ def store_splits(session, fetched: SplitFetch, tickers: Sequence[str]) -> None:
             continue
         if ticker in fetched.ambiguous:
             continue
-        _mark(session, ticker, "complete")
+        _mark(session, ticker, "complete", refreshed_on=refreshed_on)
     del _Decimal
 
 
-def _mark(session, ticker: str, status: str) -> None:
+def _mark(session, ticker: str, status: str, *, refreshed_on: date | None = None) -> None:
     from app.league.models import SplitStatus
 
     current = session.get(SplitStatus, ticker)
     if current is None:
-        session.add(SplitStatus(ticker=ticker, status=status))
+        session.add(SplitStatus(ticker=ticker, status=status, refreshed_on=refreshed_on))
         return
     current.status = status
+    current.refreshed_on = refreshed_on
 
 
 def _close_from(raw: Any, session_date: date, universe: set[str]) -> CloseRow | None:

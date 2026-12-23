@@ -30,8 +30,13 @@ function Wordmark({ className }: { className?: string }) {
   return (
     <Link
       href="/"
-      className={cn("rounded-[6px] text-16 font-semibold tracking-[-0.02em] text-fg", className)}
+      className={cn("inline-flex shrink-0 items-center gap-2 rounded-[6px] text-16 font-semibold tracking-[-0.02em] text-fg md:text-20", className)}
     >
+      <svg aria-hidden viewBox="0 0 28 28" className="hidden h-7 w-7 text-brand sm:block" fill="none" stroke="currentColor" strokeWidth="2.5">
+        <circle cx="13" cy="13" r="10" />
+        <path d="m13 13 12 12M5 19l8-6 9-6" />
+        <circle cx="13" cy="13" r="3" fill="currentColor" />
+      </svg>
       QuantPilot
     </Link>
   );
@@ -41,12 +46,12 @@ function SideNav() {
   const pathname = usePathname();
   return (
     <>
-      <div className="hidden border-r border-line bg-bg md:block">
+      <div className="hidden border-r border-line bg-surface md:block">
         <nav aria-label="Primary" className="sticky top-0 flex h-screen flex-col">
-          <div className="flex h-14 items-center px-5">
+          <div className="flex h-14 items-center border-b border-line px-5">
             <Wordmark />
           </div>
-          <ul className="mt-2 space-y-0.5 px-3">
+          <ul className="mt-6 space-y-1 px-3">
             {NAV.map(({ href, label, icon: Icon }) => {
               const active = isActive(pathname, href);
               return (
@@ -55,9 +60,9 @@ function SideNav() {
                     href={href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "flex min-h-10 items-center gap-3 rounded-control px-3 text-14 transition-colors duration-fast ease-out-expo",
+                      "flex min-h-11 items-center gap-3 rounded-control px-3 text-15 transition-colors duration-fast ease-out-expo",
                       active
-                        ? "bg-raised font-medium text-fg ring-1 ring-inset ring-line"
+                        ? "bg-brand/[0.08] font-semibold text-fg [&>svg]:text-brand"
                         : "text-muted hover:bg-raised hover:text-fg"
                     )}
                   >
@@ -96,7 +101,7 @@ function SideNav() {
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex min-h-14 flex-col items-center justify-center gap-1 text-14 transition-colors duration-fast",
-                    active ? "font-medium text-fg" : "text-muted hover:text-fg"
+                    active ? "font-semibold text-brand" : "text-muted hover:text-fg"
                   )}
                 >
                   <Icon aria-hidden className="h-5 w-5" strokeWidth={active ? 2 : 1.75} />
@@ -119,7 +124,8 @@ export function SourceChip({ state, label }: { state: SourceState; label: string
     <span
       data-testid="source-chip"
       data-state={state}
-      className="inline-flex max-w-full items-center gap-2 truncate rounded-pill border border-line-strong bg-surface px-3 py-1 text-14 text-fg"
+      title={label}
+      className="inline-flex min-w-0 items-center gap-1.5 text-14 text-fg sm:gap-2 sm:rounded-pill sm:border sm:border-line sm:bg-surface sm:px-3 sm:py-1"
     >
       <span
         aria-hidden
@@ -129,7 +135,8 @@ export function SourceChip({ state, label }: { state: SourceState; label: string
           state === "checking" && "animate-pulse"
         )}
       />
-      <span className="truncate">{label}</span>
+      <span className="hidden sm:inline">{label}</span>
+      <span className="sm:hidden">{state === "static" ? "Snapshot" : state === "live" ? "Live API" : state === "checking" ? "Checking" : "Offline"}</span>
     </span>
   );
 }
@@ -144,7 +151,7 @@ export default function AppShell({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-screen md:grid md:grid-cols-[14rem_minmax(0,1fr)]">
+    <div className="bench min-h-screen md:grid md:grid-cols-[12rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
       <a
         href="#main"
         className="sr-only z-50 rounded-control bg-brand px-4 py-2 text-14 font-medium text-brand-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-3"
@@ -153,8 +160,8 @@ export default function AppShell({
       </a>
       <SideNav />
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur">
-          <div className="mx-auto flex h-14 max-w-content items-center gap-4 px-4 sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-20 border-b border-line bg-surface">
+          <div className="mx-auto flex h-14 max-w-content items-center gap-2 px-4 sm:px-6 lg:px-8">
             <Wordmark className="md:hidden" />
             <p className="hidden truncate text-16 font-semibold text-fg md:block">{title}</p>
             <div className="ml-auto flex min-w-0 items-center gap-2">
@@ -166,7 +173,7 @@ export default function AppShell({
         <main
           id="main"
           tabIndex={-1}
-          className="mx-auto max-w-content px-4 pb-28 pt-8 focus:outline-none sm:px-6 md:pb-20 lg:px-8"
+          className="mx-auto max-w-content px-4 pb-28 pt-8 focus:outline-none sm:px-6 md:pb-20 lg:px-8 lg:pt-12"
         >
           {children}
         </main>

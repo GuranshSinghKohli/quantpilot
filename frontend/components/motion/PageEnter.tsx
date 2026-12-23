@@ -13,18 +13,18 @@ export default function PageEnter({ children }: { children: ReactNode }) {
     if (!node || reduced) return;
     const items = node.querySelectorAll("[data-enter]");
     if (items.length === 0) return;
-    gsap.fromTo(
+    const entrance = gsap.fromTo(
       items,
-      { opacity: 0, y: 18 },
+      { y: 12 },
       {
-        opacity: 1,
         y: 0,
-        duration: 0.7,
-        stagger: 0.1,
+        duration: 0.4,
+        stagger: { amount: 0.2 },
         ease: "expo.out",
         overwrite: true,
       }
     );
+    return () => { entrance.revert(); };
   }, [reduced]);
 
   return <div ref={root}>{children}</div>;

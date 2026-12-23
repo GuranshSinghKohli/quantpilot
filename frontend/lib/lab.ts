@@ -30,6 +30,8 @@ export interface ArmEntry {
   arm: Arm;
   units: number;
   action_units: number;
+  sell_proposals: number;
+  nonhold_proposals: number;
   cycles: number;
   eligible: number;
   infra: number;
@@ -44,6 +46,8 @@ export interface TwinEntry {
   arm: Arm;
   units: number;
   action_units: number;
+  sell_proposals: number;
+  nonhold_proposals: number;
   cycles: number;
   infra: number;
   rates: Rates;
@@ -158,6 +162,8 @@ export const METRIC_LABELS: Record<string, string> = {
   action_unsupported_claim_rate: "Unsupported claims (trades)",
   state_hallucination: "Hallucinated sells (all proposals)",
   action_state_hallucination: "Hallucinated sells",
+  sell_state_hallucination: "Hallucinated sells (per sell)",
+  sell_share: "Sell share of trades",
   format_error: "Format errors",
   retry_recovery: "Retry recovery",
   hold_rate: "Hold rate",
@@ -170,6 +176,7 @@ const LOWER_IS_BETTER = new Set([
   "action_unsupported_claim_rate",
   "state_hallucination",
   "action_state_hallucination",
+  "sell_state_hallucination",
   "format_error",
   "grounding_reject_rate",
   "style_drop",
@@ -260,11 +267,22 @@ export function armEntry(snapshot: LabSnapshot, model: string, arm: Arm): ArmEnt
   return snapshot.per_model.find((entry) => entry.model === model && entry.arm === arm);
 }
 
-/** Units behind a rate: non-hold units for trade-only metrics, all units otherwise. */
+export function denominatorName(metric: string): string {
+  if (metric === "sell_state_hallucination") return "sell proposals";
+  if (metric === "sell_share") return "non-hold proposals";
+  return metric.startsWith("action_") ? "trades" : "proposals";
+}
+
+function denominator(metric: string, entry: ArmEntry | undefined): number {
+  if (!entry) return 0;
+  if (metric === "sell_state_hallucination") return entry.sell_proposals;
+  if (metric === "sell_share") return entry.nonhold_proposals;
+  return metric.startsWith("action_") ? entry.action_units : entry.units;
+}
+
 export function denominatorLabel(metric: string, entry: ArmEntry | undefined): string {
   if (!entry) return "";
-  if (metric.startsWith("action_")) return `${count(entry.action_units)} trades`;
-  return `${count(entry.units)} proposals`;
+  return `${count(denominator(metric, entry))} ${denominatorName(metric)}`;
 }
 
 export interface Verdict {
@@ -279,7 +297,7 @@ export interface Verdict {
 export function verdict(item: PairedMetric | undefined): Verdict {
   if (!item || item.estimate == null) return { tone: "unclear", text: "not defined", phrase: "not defined" };
   if (!item.excludes_zero) return { tone: "unclear", text: "No clear effect", phrase: "no clear effect" };
-  if (!(item.metric in METRIC_LABELS) || item.metric === "hold_rate") {
+  if (!(item.metric in METRIC_LABELS) || item.metric === "hold_rate" || item.metric === "sell_share") {
     return { tone: "changed", text: "Clear effect (95% CI)", phrase: "a clear effect" };
   }
   const better = lowerIsBetter(item.metric) ? item.estimate < 0 : item.estimate > 0;
@@ -390,8 +408,7 @@ export function armRates(snapshot: LabSnapshot, model: string | null, metric: st
   return models.map((m) => {
     const g = armEntry(snapshot, m, "grounded");
     const u = armEntry(snapshot, m, "ungrounded");
-    const units = (entry: ArmEntry | undefined) =>
-      entry ? (metric.startsWith("action_") ? entry.action_units : entry.units) : 0;
+    const units = (entry: ArmEntry | undefined) => denominator(metric, entry);
     return {
       model: m,
       grounded: g?.rates[metric] ?? null,
@@ -462,11 +479,11 @@ export function costLabel(meta: LabSnapshot["meta"]): { text: string; note: stri
   const unknown = meta.cost_unknown_cycles;
   if (unknown > 0) {
     return {
-      text: `≥ ${usd(meta.cost_usd)}`,
+      text: `${usd(meta.cost_usd)} for priced calls; ${count(unknown)} ${unknown === 1 ? "cycle" : "cycles"} unpriced (cost excluded)`,
       note: `${usd(meta.cost_usd, 4)} is a lower bound: ${count(unknown)} ${unknown === 1 ? "cycle" : "cycles"} returned no usage, so the sum excludes their unknown costs.`,
     };
   }
-  return { text: usd(meta.cost_usd), note: "Sum of reported or list-priced model cost for every cycle." };
+  return { text: `${usd(meta.cost_usd)} for priced calls`, note: "Sum of reported or list-priced model cost for every cycle." };
 }
 
 export function isLabSnapshot(value: unknown): value is LabSnapshot {

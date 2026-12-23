@@ -260,7 +260,10 @@ class LeagueLLMClient:
             )
         else:
             self._timeout = timeout_seconds
-        # An explicit max_retries caps 5xx and 429 retries alike.
+        # A local generation can already occupy the Ollama lane for minutes.
+        # Only cloud routes get transport retries, even with an explicit cap.
+        if self._route == "ollama":
+            max_retries = 0
         self._max_retries = TRANSPORT_RETRIES if max_retries is None else max_retries
         self._rate_limit_retries = RATE_LIMIT_TRIES - 1 if max_retries is None else max_retries
         self._sleep = sleep if sleep is not None else time.sleep
@@ -417,7 +420,7 @@ class LeagueLLMClient:
     def _send(self, outbound: Outbound) -> tuple[dict[str, Any], int, int]:
         """POST with retries. Returns the payload, total retries, and 429 retries.
 
-        429 is retried up to ``RATE_LIMIT_TRIES`` tries in total. The wait is
+        Ollama gets one try. Cloud 429s get up to ``RATE_LIMIT_TRIES`` tries. The wait is
         ``Retry-After`` in seconds when the provider sends it, otherwise
         1, 2, 4 … seconds; either is capped at ``RATE_LIMIT_MAX_WAIT``. A dropped
         connection, reset, DNS or TLS failure, or socket timeout gets the same
@@ -433,8 +436,9 @@ class LeagueLLMClient:
                 result = self._transport(outbound)
             except TRANSIENT_NETWORK_ERRORS as exc:
                 if dropped >= self._rate_limit_retries:
+                    attempts = "1 try" if not dropped else f"{dropped + 1} tries"
                     error = LeagueLLMError(
-                        f"provider network failure ({network_label(exc)}) after {dropped + 1} tries",
+                        f"provider network failure ({network_label(exc)}) after {attempts}",
                         retryable=False,
                         error_type="provider",
                     )

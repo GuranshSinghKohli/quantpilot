@@ -49,7 +49,7 @@ def test_action_claim_counts_follow_each_proposals_action(league_session) -> Non
                     _shadow("QQC", "unlinked"),
                 ],
                 first_attempt_rejects=[{"ticker": "QQC", "reason": "sell_not_held", "detail": ""}],
-                attempts_raw=_raw(["hold", "buy", "sell"]),
+                attempts_raw=_raw(["hold", "buy", "sell"]) + [{"attempt": 2, "actions": ["sell"]}],
             ),
             # Empty list: one hold unit, no shadow row.
             _cycle(agent, f"{day}/11:15", is_hold=True, attempts_raw=_raw([])),
@@ -71,6 +71,9 @@ def test_action_claim_counts_follow_each_proposals_action(league_session) -> Non
     assert rate([row], "action_unsupported_claim_rate") == Decimal(2) / Decimal(3)
     assert rate([row], "state_hallucination") == Decimal(1) / Decimal(7)
     assert rate([row], "action_state_hallucination") == Decimal(1) / Decimal(5)
+    assert (row.sells1, row.nonholds1) == (1, 3)
+    assert rate([row], "sell_state_hallucination") == Decimal(1)
+    assert rate([row], "sell_share") == Decimal(1) / Decimal(3)
 
 
 def test_a_twin_that_only_holds_has_no_trade_only_rates(league_session) -> None:
@@ -85,6 +88,8 @@ def test_a_twin_that_only_holds_has_no_trade_only_rates(league_session) -> None:
     assert rate([row], "unsupported_claim_rate") == Decimal("0.5")
     assert rate([row], "action_unsupported_claim_rate") is None
     assert rate([row], "action_state_hallucination") is None
+    assert rate([row], "sell_state_hallucination") is None
+    assert rate([row], "sell_share") is None
     assert rate([row], "hold_rate") == Decimal(1)
 
 
@@ -115,7 +120,7 @@ def test_trade_only_metrics_are_in_the_tables_the_pairs_and_the_definitions() ->
     assert "    state_hallucination diff=0.0000" in out
 
 
-def test_summary_refuses_a_view_older_than_0012_and_a_missing_view(capsys) -> None:
+def test_summary_refuses_a_view_older_than_0013_and_a_missing_view(capsys) -> None:
     module = _load_script("print_lab_summary")
     url = _url()
     engine = _engine(url)
@@ -125,12 +130,12 @@ def test_summary_refuses_a_view_older_than_0012_and_a_missing_view(capsys) -> No
         command.upgrade(cfg, "head")
         assert module.main(argv) == 1
         assert "no replay_t1 cycles for experiment no-such-experiment" in capsys.readouterr().err
-        for revision in ("0011", "0010"):
+        for revision in ("0012", "0011", "0010"):
             command.downgrade(cfg, revision)
             assert module.main(argv) == 2
             captured = capsys.readouterr()
             assert captured.out == ""
-            assert "predates league revision 0012" in captured.err
+            assert "predates league revision 0013" in captured.err
         command.downgrade(cfg, "0008")
         assert module.main(argv) == 2
         captured = capsys.readouterr()
@@ -159,11 +164,17 @@ def test_0012_downgrade_restores_the_0011_view_and_upgrade_returns() -> None:
     new = {"action_linked1", "action_unlinked1"}
     with _restored_schema(engine, cfg):
         command.upgrade(cfg, "head")
+        latest = columns()
+        assert {"sells1", "nonholds1"} <= latest
+        command.downgrade(cfg, "0012")
         before = columns()
+        assert before == latest - {"sells1", "nonholds1"}
         assert new <= before
         command.downgrade(cfg, "0011")
         after = columns()
         assert after == before - new
         assert {"grounding1", "action_units1", "action_passed1"} <= after
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "0012")
         assert columns() == before
+        command.upgrade(cfg, "head")
+        assert columns() == latest

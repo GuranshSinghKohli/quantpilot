@@ -3,7 +3,7 @@
 The snapshot is built by ``app.league.lab_snapshot.build_snapshot`` and cached
 per experiment and data version, so the 10,000-resample bootstrap runs once
 per data change, not on every request. Needs the Postgres league schema at
-revision 0012; any other database answers 503.
+revision 0013; any other database answers 503.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def _require_view(session: Session) -> None:
     if session.get_bind().dialect.name != "postgresql":
         raise HTTPException(status_code=503, detail="the league lab needs the Postgres league schema")
     if not view_exists(session) or not view_is_current(session):
-        raise HTTPException(status_code=503, detail=f"{VIEW} is missing or older than league revision 0012")
+        raise HTTPException(status_code=503, detail=f"{VIEW} is missing or older than league revision 0013")
 
 
 @router.get("/experiments")

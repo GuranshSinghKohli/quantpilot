@@ -23,7 +23,7 @@ function GapBars({ arms, stage, gapText }: { arms: AuditArm[]; stage: Stage; gap
       {ARMS.map((arm, index) => {
         const value = values[index];
         return (
-          <div key={arm} className="grid grid-cols-[6.5rem_1fr_4.5rem] items-center gap-3">
+          <div key={arm} className="grid grid-cols-[6.5rem_1fr_4.5rem] items-center gap-2 sm:gap-3">
             <span className="flex items-center gap-2 text-14 text-fg">
               <ArmSwatch arm={arm} size={8} />
               {ARM_LABEL[arm]}
@@ -37,7 +37,7 @@ function GapBars({ arms, stage, gapText }: { arms: AuditArm[]; stage: Stage; gap
           </div>
         );
       })}
-      <div className="grid grid-cols-[6.5rem_1fr_4.5rem] items-center gap-3" aria-hidden>
+      <div className="grid grid-cols-[6.5rem_1fr_4.5rem] items-center gap-2 sm:gap-3" aria-hidden>
         <span className="text-14 text-muted">Gap</span>
         <div className="relative h-3">
           {low != null && high != null && (
@@ -58,16 +58,16 @@ export default function AuditPanel({ snapshot }: { snapshot: LabSnapshot }) {
   return (
     <div className="space-y-6" data-testid="audit-panel">
       <p className="max-w-[72ch] text-16 leading-relaxed text-fg">{audit.note}</p>
-      <div className="grid gap-4">
+      <div className="grid gap-7">
         {snapshot.meta.models.map((model) => {
           const arms = audit.arms.filter((entry) => entry.model === model);
           const before = pairedMetric(audit.paired, model, audit.before);
           const after = pairedMetric(audit.paired, model, audit.after);
           const reject = arms.find((entry) => entry.arm === "grounded")?.grounding_reject_rate ?? null;
           return (
-            <section key={model} data-chart="audit" className="rounded-control border border-line bg-bg/50 p-4 sm:p-5" aria-label={`${modelLabel(model)} validity audit`}>
-              <h3 className="text-16 font-semibold text-fg">{modelLabel(model)}</h3>
-              <div className="mt-4 grid gap-6 md:grid-cols-2 md:gap-10">
+            <section key={model} data-chart="audit" className="min-w-0 border-t border-line pt-5" aria-label={`${modelLabel(model)} validity audit`}>
+              <h3 className="text-20 font-semibold text-fg">{modelLabel(model)}</h3>
+              <div className="mt-4 grid gap-6 lg:grid-cols-2 lg:gap-10">
                 <div>
                   <p className="mb-3 text-14 font-medium text-muted">
                     Before: {metricLabel(audit.before).toLowerCase()}
@@ -87,8 +87,8 @@ export default function AuditPanel({ snapshot }: { snapshot: LabSnapshot }) {
                   </div>
                 </div>
               </div>
-              <p className="mt-4 border-t border-line pt-3 text-14 leading-relaxed text-muted">
-                Grounding-only rejects: <span className="num text-fg">{pct(reject)}</span> of grounded units. They fail the
+              <p className="mt-4 text-14 leading-relaxed text-muted">
+                Grounding-only rejects: <span className="num text-fg">{pct(reject)}</span> of grounded proposals. They fail the
                 grounded arm&apos;s own rules and count as a pass under the shared checks.
               </p>
             </section>

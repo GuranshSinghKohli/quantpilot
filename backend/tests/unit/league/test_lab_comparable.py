@@ -46,6 +46,7 @@ SHARED_REJECTS = frozenset(
         "bad_confidence",
         "summary_too_long",
         "news_not_provided",
+        "news_flagged_injection",
         "news_after_game_time",
         "news_older_than_72h",
         "news_older_than_24h",
@@ -197,6 +198,7 @@ def test_grounding_reject_rate_is_never_paired_and_headline_lists_the_paired_met
     assert HEADLINE == (
         "validity", "action_validity", "hold_rate", "unsupported_claim_rate", "action_unsupported_claim_rate",
         "state_hallucination", "action_state_hallucination", "format_error",
+        "sell_state_hallucination", "sell_share",
     )
     assert not GROUNDED_ONLY_METRICS & set(HEADLINE)
     assert {"validity_arm_rules", "grounding_reject_rate", "action_validity"} <= set(METRICS)
