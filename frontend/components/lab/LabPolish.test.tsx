@@ -13,6 +13,8 @@ import {
   costLabel,
   count,
   dailySeries,
+  hallucinationHeadline,
+  headlineClaim,
   headlineModel,
   isLabSnapshot,
   pairedMetric,
@@ -59,16 +61,45 @@ test("visible rates use proposals while tooltips keep the source denominators", 
   }
 });
 
+test("Lab and Overview lead with per-sell rates, paired CI and the sell-share comparison", () => {
+  const data = snapshot();
+  const claim = headlineClaim(hallucinationHeadline(data));
+  assert.match(claim, /27\.5% to 7\.8% of sell proposals \(about −72%\)/);
+  assert.match(claim, /21\.0% vs 15\.0% of trades/);
+  const { rerender } = render(<LabDashboard snapshot={data} source="static" />);
+  const hero = screen.getByTestId("headline");
+  assert.equal(hero.textContent, claim);
+  const interval = "95% CI [−28.8, −10.0] pp";
+  assert.ok(hero.closest("header")?.textContent?.includes(interval));
+  const first = screen.getAllByTestId("metric-tile")[0];
+  assert.equal(first.dataset.metric, "sell_state_hallucination");
+  assert.ok(first.textContent?.includes("115 sell proposals grounded · 138 sell proposals ungrounded"));
+  assert.ok(first.querySelector('svg[aria-label*="per sell"]'));
+  assert.equal(screen.getByTestId("trend-chart").dataset.metric, first.dataset.metric);
+  const rows = screen.getByTestId("forest-plot").querySelectorAll("li[data-metric]");
+  assert.equal(rows[0].getAttribute("data-metric"), first.dataset.metric);
+  assert.equal(rows[1].getAttribute("data-metric"), "action_state_hallucination");
+  assert.match(rows[1].textContent ?? "", /4\.1% → 1\.6%/);
+  assert.match(rows[1].textContent ?? "", /−60% relative/);
+  rerender(<Overview snapshot={data} />);
+  const card = screen.getByTestId("headline-card");
+  assert.ok(card.textContent?.includes(claim));
+  assert.ok(card.textContent?.includes(interval));
+  assert.match(card.textContent ?? "", /4\.1% → 1\.6%/);
+});
+
 test("hallucinated sells show relative change from unrounded arm rates and refuse a zero base", () => {
   const data = structuredClone(snapshot());
-  const metric = "action_state_hallucination";
+  const metric = "sell_state_hallucination";
   const base = armEntry(data, headlineModel(data), "ungrounded")!;
   const grounded = armEntry(data, headlineModel(data), "grounded")!;
   const { rerender } = render(<LabDashboard snapshot={data} source="static" />);
-  const labels = () => [...document.querySelectorAll(`[data-metric="${metric}"]`)].map(
-    (node) => node.textContent?.match(/\([^)]*% relative\)/)?.[0] ?? null
-  );
-  assert.deepEqual(labels(), ["(−60% relative)", "(−60% relative)"]);
+  const labels = () => ["article", "li"].map((tag) => {
+    const node = document.querySelector(`${tag}[data-metric="${metric}"]`);
+    assert.ok(node);
+    return node.textContent?.match(/\([^)]*% relative\)/)?.[0] ?? null;
+  });
+  assert.deepEqual(labels(), ["(−72% relative)", "(−72% relative)"]);
   base.rates[metric] = 0.04;
   grounded.rates[metric] = 0.05;
   rerender(<LabDashboard snapshot={data} source="static" />);
@@ -105,7 +136,7 @@ function visibleRows(): string[] {
     .map((row) => row.getAttribute("data-metric") ?? "");
 }
 
-test("forest plot opens on gpt-4o-mini with the four key rows; Show all metrics reveals the rest", () => {
+test("forest plot opens on gpt-4o-mini with both sell denominators; Show all metrics reveals the rest", () => {
   const data = snapshot();
   render(<LabDashboard snapshot={data} source="static" notice={null} />);
   const plot = screen.getByTestId("forest-plot");
@@ -213,7 +244,7 @@ test("overview hero states the question and the platform; the chip is plain lang
   const chip = within(screen.getByTestId("headline-card")).getByTestId("verdict-chip");
   fireEvent.focus(chip);
   const tip = document.getElementById(chip.getAttribute("aria-describedby") ?? "");
-  const diff = pairedMetric(data.paired, headlineModel(data), "action_state_hallucination");
+  const diff = pairedMetric(data.paired, headlineModel(data), "sell_state_hallucination");
   assert.ok(tip && diff);
   assert.ok(tip.textContent?.includes(ciPp(diff.ci_low, diff.ci_high, 2)));
 });

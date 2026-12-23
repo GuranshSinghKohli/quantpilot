@@ -52,7 +52,13 @@ from app.league.sim.clock import SystemClock
 
 SCHEMA = "lab-snapshot-v1"
 LEAGUE_REVISION = "0013"
-DAILY_METRICS = ("hold_rate", "action_state_hallucination", "action_validity", "unsupported_claim_rate")
+DAILY_METRICS = (
+    "sell_state_hallucination",
+    "action_state_hallucination",
+    "hold_rate",
+    "action_validity",
+    "unsupported_claim_rate",
+)
 AUDIT_METRICS = ("validity_arm_rules", "validity")
 MAX_STRING = 300
 # Keys a price, news or rationale row would carry. Exact match for short OHLC names.

@@ -4,6 +4,7 @@ import { ChevronDown, CirclePlay, ExternalLink, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   EVAL_RESULTS_URL,
+  HEADLINE_METRIC,
   ROLLING_DAYS,
   TILE_METRICS,
   armEntry,
@@ -15,6 +16,7 @@ import {
   denominatorLabel,
   forestBound,
   hallucinationHeadline,
+  headlineClaim,
   headlineModel,
   metricDescription,
   metricLabel,
@@ -57,7 +59,7 @@ const DELTA_TONE = { better: "positive", worse: "negative", unclear: "neutral", 
 function Hero({ snapshot }: { snapshot: LabSnapshot }) {
   const { meta } = snapshot;
   const headline = hallucinationHeadline(snapshot);
-  const others = modelFindings(snapshot, "action_state_hallucination").filter((f) => f.model !== headline.model);
+  const others = modelFindings(snapshot, HEADLINE_METRIC).filter((f) => f.model !== headline.model);
   const cost = costLabel(meta);
   const facts = [
     `${count(meta.session_dates.count)} session days`,
@@ -72,30 +74,10 @@ function Hero({ snapshot }: { snapshot: LabSnapshot }) {
           <SignalField scene="lab" />
         </div>
         <p className="hero-copy mt-5 max-w-[62ch] text-pretty text-16 leading-relaxed text-fg xl:text-20 xl:leading-relaxed" data-testid="headline">
-          {headline.cut ? (
-            <>
-              For {headline.name}, yes: grounding cut hallucinated sells from{" "}
-              <span className="num inline-flex items-center gap-1.5 font-medium">
-                <ArmSwatch arm="ungrounded" />
-                {pct(headline.from)}
-              </span>{" "}
-              to{" "}
-              <span className="num inline-flex items-center gap-1.5 font-medium">
-                <ArmSwatch arm="grounded" />
-                {pct(headline.to)}
-              </span>{" "}
-              of trades
-              {headline.relative != null && <>, about {pct(Math.abs(headline.relative), 0)} fewer</>}.
-            </>
-          ) : (
-            <>
-              For {headline.name}, no clear effect: hallucinated sells were {pct(headline.from)} ungrounded and{" "}
-              {pct(headline.to)} grounded.
-            </>
-          )}
+          {headlineClaim(headline)}
         </p>
         <p className="hero-copy mt-3 max-w-[72ch] text-pretty text-16 leading-relaxed text-muted">
-          Paired difference <span className="num text-fg">{pp(headline.diff?.estimate)}</span>, 95% CI{" "}
+          Paired difference <span className="num text-fg">{pp(headline.diff?.estimate)}</span>, {headline.ciLevel} CI{" "}
           <span className="num text-fg">{ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)}</span>.{" "}
           {others.map((f) => `${f.text}.`).join(" ")}
         </p>
@@ -145,7 +127,7 @@ function Tiles({ snapshot }: { snapshot: LabSnapshot }) {
             label={metricLabel(metric)}
             description={metricDescription(snapshot, metric)}
             value={pct(grounded?.rates[metric])}
-            valueNote={metric === "action_state_hallucination" ? sellChangeLabel(armRates(snapshot, model, metric)) : null}
+            valueNote={metric === HEADLINE_METRIC ? sellChangeLabel(armRates(snapshot, model, metric)) : null}
             caption={
               <span className="flex flex-wrap items-center gap-x-2">
                 <span className="flex items-center gap-1.5">
@@ -248,7 +230,7 @@ export default function LabDashboard({
             <SectionHeader
               anchor="forest"
               title="Paired differences"
-              description="Grounded minus ungrounded for the same model, style and risk on the same session day, pooled over the window. Four key metrics first; hover or focus a row for the arm rates and n."
+              description="Grounded minus ungrounded for the same model, style and risk on the same session day, pooled over the window. Hover or focus a row for the arm rates and n."
               aside={
                 <SegmentedControl
                   label="Forest plot model"

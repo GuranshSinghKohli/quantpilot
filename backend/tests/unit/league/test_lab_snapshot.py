@@ -162,6 +162,9 @@ def test_daily_series_are_per_day_rates_per_arm_and_scope() -> None:
         chosen = [r for r in rows if r.session_date == day and r.llm_model == "m-b" and not r.grounding_enabled]
         assert point["value"] == pytest.approx(float(rate(chosen, "action_state_hallucination")), abs=1e-6)
         assert point["n"] == 5
+    [sells] = [s for s in series if s["scope"] == "m-b" and s["arm"] == "ungrounded"
+               and s["metric"] == "sell_state_hallucination"]
+    assert [(p["n"], p["value"]) for p in sells["points"]] == [(2, 0.5), (2, 1.0), (2, 0.5)]
 
 
 def test_outcomes_pnl_and_caveats() -> None:
@@ -259,6 +262,13 @@ def test_committed_sell_denominators_and_paired_effects() -> None:
         assert (entry["sell_proposals"], entry["nonhold_proposals"]) == (sells, nonholds)
         assert entry["rates"]["sell_state_hallucination"] == pytest.approx(bad / sells, abs=1e-6)
         assert entry["rates"]["sell_share"] == pytest.approx(sells / nonholds, abs=1e-6)
+        [series] = [s for s in snap["daily"]["series"] if s["metric"] == "sell_state_hallucination"
+                    and s["model"] == entry["model"] and s["arm"] == entry["arm"]]
+        points = series["points"]
+        assert len(points) == snap["meta"]["session_dates"]["count"]
+        assert all((p["value"] is None) == (p["n"] == 0) for p in points)
+        assert sum(p["n"] for p in points) == sells
+        assert sum(round(p["n"] * p["value"]) for p in points if p["n"]) == bad
     for scope, expected in zip(snap["paired"], [True, False, True], strict=True):
         effect = next(m for m in scope["metrics"] if m["metric"] == "sell_state_hallucination")
         assert effect["excludes_zero"] is expected

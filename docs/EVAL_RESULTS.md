@@ -25,13 +25,15 @@ The risk engine and simulator are deterministic Python and the same for both arm
 
 ## Headline: gpt-4o-mini
 
-Paired grounded-minus-ungrounded difference, block bootstrap over session dates (10,000 resamples,
-seed 20261211, 95% CI).
+Grounding cut gpt-4o-mini's sells of stocks it didn't own from 27.5% to 7.8% of sell proposals (about −72%), even though it proposed sells more often (21.0% vs 15.0% of trades). Paired difference −19.7 pp, 95% CI [−28.8, −10.0] pp.
+
+The interval is for the absolute difference (grounded minus ungrounded), not the relative reduction.
+The paired block bootstrap resamples whole session dates (10,000 resamples, seed 20261211).
 
 | Metric | Grounded | Ungrounded | Difference | 95% CI |
 |---|---|---|---|---|
-| action_state_hallucination (sells of a ticker not held / trades) | 1.64% | 4.13% | −2.49 pp | [−4.24, −0.75] |
 | sell_state_hallucination (sells of a ticker not held / sell proposals) | 7.83% | 27.54% | −19.71 pp | [−28.75, −9.95] |
+| action_state_hallucination (secondary: same errors per trade) | 1.64% | 4.13% | −2.49 pp | [−4.24, −0.75] |
 | sell_share (sell proposals / recorded non-hold proposals) | 20.99% | 15.00% | +5.99 pp | [+0.40, +12.02] |
 | hold_rate | 55.7% | 25.3% | +30.4 pp | [+25.6, +35.2] |
 | validity (same rules for both arms) | 85.4% | 84.8% | +0.6 pp | [−2.9, +4.4] |
@@ -39,14 +41,12 @@ seed 20261211, 95% CI).
 | action_unsupported_claim_rate | 53.7% | 48.7% | +5.0 pp | [−2.1, +12.0] |
 | format_error | 0.0% | 0.0% | 0.0 pp | [0.0, 0.0] |
 
-What this says:
+### Confound check
 
-- Grounding cut hallucinated sells by about 60% (4.13% → 1.64% of trades). The interval on the
-  absolute difference excludes zero; the 60% is the ratio of the two point estimates and has no
-  interval of its own.
-- The effect survives when comparing only sells: 38/138 ungrounded versus 9/115 grounded.
-  The grounded arm proposed fewer trades, but a larger fraction of them were sells
-  (115/548 versus 138/920). A smaller sell share cannot explain the difference.
+The per-trade decrease (4.1% → 1.6%) could reflect fewer opportunities to make a sell error if the grounded agent mostly proposed buys. We tested that explanation by dividing sell proposals by all recorded non-hold proposals. The grounded arm proposed fewer sells in total, but its sell share was higher: 115/548 versus 138/920 (+6.0 pp, paired 95% CI [+0.4, +12.0] pp). Among sells alone, errors fell from 38/138 to 9/115. A lower sell share cannot explain the result. These counts describe first-attempt proposals, not executed orders.
+
+### Other findings
+
 - Grounded gpt-4o-mini holds far more often (25% → 56%).
 - On the same rules, validity shows no effect (+0.6 pp, interval includes zero).
 - The trades a grounded agent does make pass the shared checks less often (−12.7 pp). Fewer

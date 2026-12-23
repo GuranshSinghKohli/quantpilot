@@ -47,14 +47,15 @@ test("verdict tooltip keeps the exact difference and CI", () => {
   assert.match(verdictDetail(undefined), /Not defined/);
 });
 
-test("forest order puts the four key metrics first, then the rest in snapshot order", () => {
-  const metrics = ["validity", "action_validity", "hold_rate", "unsupported_claim_rate", "state_hallucination", "action_state_hallucination", "format_error"].map(
+test("forest order leads with per-sell and per-trade rows, then keeps the rest in snapshot order", () => {
+  const metrics = ["validity", "action_validity", "hold_rate", "unsupported_claim_rate", "state_hallucination", "action_state_hallucination", "format_error", "sell_state_hallucination"].map(
     (metric) => ({ metric })
   );
   const order = forestOrder(metrics);
   assert.deepEqual(
     order.map(({ item: row, primary }) => [row.metric, primary]),
     [
+      ["sell_state_hallucination", true],
       ["action_state_hallucination", true],
       ["hold_rate", true],
       ["action_validity", true],
@@ -64,7 +65,7 @@ test("forest order puts the four key metrics first, then the rest in snapshot or
       ["format_error", false],
     ]
   );
-  assert.deepEqual([...FOREST_PRIMARY], ["action_state_hallucination", "hold_rate", "action_validity", "validity"]);
+  assert.deepEqual([...FOREST_PRIMARY], ["sell_state_hallucination", "action_state_hallucination", "hold_rate", "action_validity", "validity"]);
   assert.deepEqual(forestOrder([{ metric: "format_error" }]), [{ item: { metric: "format_error" }, primary: false }]);
   assert.deepEqual(forestOrder([]), []);
 });

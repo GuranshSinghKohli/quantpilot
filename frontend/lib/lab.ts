@@ -148,9 +148,10 @@ export const EVAL_RESULTS_URL =
   "https://github.com/GuranshSinghKohli/quantpilot/blob/main/docs/EVAL_RESULTS.md";
 /** Model the headline and tiles describe; falls back to the first model in the snapshot. */
 export const HEADLINE_MODEL = "openai/gpt-4o-mini";
-export const TILE_METRICS = ["action_state_hallucination", "hold_rate", "action_validity"] as const;
+export const HEADLINE_METRIC = "sell_state_hallucination";
+export const TILE_METRICS = [HEADLINE_METRIC, "hold_rate", "action_validity"] as const;
 /** Forest plot rows shown before "Show all metrics", in this order. */
-export const FOREST_PRIMARY = ["action_state_hallucination", "hold_rate", "action_validity", "validity"] as const;
+export const FOREST_PRIMARY = [HEADLINE_METRIC, "action_state_hallucination", "hold_rate", "action_validity", "validity"] as const;
 export const ROLLING_DAYS = 5;
 
 export const METRIC_LABELS: Record<string, string> = {
@@ -161,7 +162,7 @@ export const METRIC_LABELS: Record<string, string> = {
   unsupported_claim_rate: "Unsupported claims",
   action_unsupported_claim_rate: "Unsupported claims (trades)",
   state_hallucination: "Hallucinated sells (all proposals)",
-  action_state_hallucination: "Hallucinated sells",
+  action_state_hallucination: "Hallucinated sells (per trade)",
   sell_state_hallucination: "Hallucinated sells (per sell)",
   sell_share: "Sell share of trades",
   format_error: "Format errors",
@@ -345,6 +346,11 @@ export interface HallucinationHeadline {
   name: string;
   from: number | null;
   to: number | null;
+  shareFrom: number | null;
+  shareTo: number | null;
+  tradeFrom: number | null;
+  tradeTo: number | null;
+  ciLevel: string;
   relative: number | null;
   diff: PairedMetric | undefined;
   /** CI excludes 0 and grounding lowered the rate. */
@@ -354,29 +360,42 @@ export interface HallucinationHeadline {
 /** The headline claim, derived only from the snapshot: hallucinated sells for the headline model. */
 export function hallucinationHeadline(snapshot: LabSnapshot): HallucinationHeadline {
   const model = headlineModel(snapshot);
-  const from = armEntry(snapshot, model, "ungrounded")?.rates.action_state_hallucination ?? null;
-  const to = armEntry(snapshot, model, "grounded")?.rates.action_state_hallucination ?? null;
-  const diff = pairedMetric(snapshot.paired, model, "action_state_hallucination");
+  const baseline = armEntry(snapshot, model, "ungrounded")?.rates;
+  const grounded = armEntry(snapshot, model, "grounded")?.rates;
+  const from = baseline?.[HEADLINE_METRIC] ?? null;
+  const to = grounded?.[HEADLINE_METRIC] ?? null;
+  const diff = pairedMetric(snapshot.paired, model, HEADLINE_METRIC);
   return {
     model,
     name: modelLabel(model),
     from,
     to,
+    shareFrom: baseline?.sell_share ?? null,
+    shareTo: grounded?.sell_share ?? null,
+    tradeFrom: baseline?.action_state_hallucination ?? null,
+    tradeTo: grounded?.action_state_hallucination ?? null,
+    ciLevel: pct(snapshot.meta.bootstrap.ci_level, 0),
     relative: relativeChange(from, to),
     diff,
-    cut: !!diff?.excludes_zero && (diff.estimate ?? 0) < 0,
+    cut: from != null && to != null && to < from && !!diff?.excludes_zero && (diff.estimate ?? 0) < 0,
   };
 }
 
-/** "Grounding cut gpt-4o-mini's hallucinated sells ~60%", or a neutral line when the CI includes 0. */
+/** Compare proposals, not fills. The sell-share comparison is grounded first. */
 export function headlineClaim(headline: HallucinationHeadline): string {
-  if (headline.cut && headline.relative != null) {
-    return `Grounding cut ${headline.name}'s hallucinated sells ~${pct(Math.abs(headline.relative), 0)}`;
+  const { name, from, to, relative, shareFrom, shareTo, cut } = headline;
+  if (from == null || to == null || headline.diff?.estimate == null) {
+    return `${name}'s per-sell error rate is unavailable.`;
   }
-  if (headline.cut) {
-    return `Grounding cut ${headline.name}'s hallucinated sells by ${pp(Math.abs(headline.diff?.estimate ?? 0))}`;
+  if (!cut) {
+    const result = !headline.diff.excludes_zero ? "; no clear effect from grounding" : "";
+    return `${name}'s hallucinated sells per sell proposal: ${pct(from)} ungrounded vs ${pct(to)} grounded${result}.`;
   }
-  return `${headline.name}'s hallucinated sells: no clear effect from grounding`;
+  const change = relative == null ? "" : ` (about ${signed(relative * 100, 0)}%)`;
+  const comparison = shareFrom != null && shareTo != null && shareTo > shareFrom
+    ? `, even though it proposed sells more often (${pct(shareTo)} vs ${pct(shareFrom)} of trades)`
+    : "";
+  return `Grounding cut ${name}'s sells of stocks it didn't own from ${pct(from)} to ${pct(to)} of sell proposals${change}${comparison}.`;
 }
 
 /** One clause per model for a metric: effect direction when the CI excludes 0, otherwise "no clear effect". */
@@ -419,7 +438,7 @@ export function armRates(snapshot: LabSnapshot, model: string | null, metric: st
   });
 }
 
-/** Pool by trade count, not by averaging model percentages or relative changes. */
+/** Pool by the metric's denominator, not by averaging model percentages or relative changes. */
 export function sellChangeLabel(rates: ArmRates[]): string | null {
   function rate(arm: Arm) {
     let total = 0;

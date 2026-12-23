@@ -32,9 +32,9 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
     <div data-testid="headline-card" className="rounded-card border border-line bg-surface p-5 shadow-subtle sm:p-8">
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-center">
         <div>
-          <p className="text-balance text-28 font-semibold text-fg">{headlineClaim(headline)}</p>
+          <p className="text-pretty text-20 font-semibold leading-snug text-fg sm:text-2xl">{headlineClaim(headline)}</p>
           <p className="num mt-4 text-14 leading-relaxed text-muted">
-            {pct(headline.from)} → {pct(headline.to)} of trades · {pp(headline.diff?.estimate)}, 95% CI{" "}
+            Paired difference {pp(headline.diff?.estimate)}, {headline.ciLevel} CI{" "}
             {ciPp(headline.diff?.ci_low ?? null, headline.diff?.ci_high ?? null)} · {count(snapshot.meta.session_dates.count)}{" "}
             paired session days
           </p>
@@ -49,7 +49,8 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
             </Link>
           </div>
         </div>
-        <div className="space-y-3" aria-hidden>
+        <div className="space-y-3">
+          <p className="text-15 font-medium text-fg">Hallucinated sells per sell proposal</p>
           {bars.map((bar) => (
             <div key={bar.arm}>
               <div className="mb-1.5 flex items-center justify-between text-14">
@@ -67,7 +68,10 @@ function HeadlineCard({ snapshot }: { snapshot: LabSnapshot }) {
               </div>
             </div>
           ))}
-          <p className="text-14 text-muted">{headline.name}: hallucinated sells as a share of trades.</p>
+          <p className="border-t border-line pt-3 text-14 text-muted">
+            Per trade (ungrounded → grounded):{" "}
+            <span className="num whitespace-nowrap text-fg">{pct(headline.tradeFrom)} → {pct(headline.tradeTo)}</span>
+          </p>
         </div>
       </div>
     </div>

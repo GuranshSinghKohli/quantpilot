@@ -4,7 +4,8 @@
 
 - **QuantPilot** is an evidence-driven stock-intelligence platform. Market and news data are ingested through Kafka, processed with PySpark, stored in Postgres, projected into a Neo4j company graph, researched by LangGraph agents and served by FastAPI.
 - **Agent Arena + Eval Lab** runs grounded and ungrounded twin LLM agents (same model, style and rules; only the grounded twin sees Neo4j paths) as paper traders on a T+1 replay of real sessions, then compares them with paired statistics.
-- **Headline result** ([docs/EVAL_RESULTS.md](./docs/EVAL_RESULTS.md)): grounding cut gpt-4o-mini's hallucinated sells about 60% (4.1% → 1.6% of trades, paired block-bootstrap 95% CI excludes zero). It also raised the hold rate from 25% to 56% and showed no effect on validity under the same rules.
+- **[Headline result](./docs/EVAL_RESULTS.md#headline-gpt-4o-mini):** Grounding cut gpt-4o-mini's sells of stocks it didn't own from 27.5% to 7.8% of sell proposals (about −72%), even though it proposed sells more often (21.0% vs 15.0% of trades). Paired difference −19.7 pp, 95% CI [−28.8, −10.0] pp.
+- **Per trade (secondary):** The same errors fell from 4.1% → 1.6% of all non-hold proposals. See the [confound check](./docs/EVAL_RESULTS.md#confound-check) for why the denominator matters.
 
 Self-audit: an asymmetric validator (extra checks only the grounded arm could fail) created a false 17-point validity gap. Scoring both arms on shared checks fixed it, and the gap is now 0.6 pp ([details](./docs/EVAL_RESULTS.md#self-audit-the-17-point-gap-that-was-not-real)).
 
@@ -163,11 +164,9 @@ Three pages share one shell (left rail, bottom bar on mobile, a data-source chip
 
 Full-size review cuts of the same page: [hero and KPIs](./docs/img/lab-desktop-light-top.png), [forest plot and daily trend](./docs/img/lab-desktop-light-middle.png), [self-audit and method](./docs/img/lab-desktop-light-bottom.png).
 
-`/lab` opens on gpt-4o-mini. The forest plot starts with hallucinated sells, hold rate, trade validity and shared-rules validity. Select **Show all metrics** for the other rows, or switch models to compare results. Hover or focus a row for the arm rates, confidence interval and sample size. The tile sparklines and daily trend use the same trailing five-session average; faint dots show the daily rates.
+`/lab` opens on gpt-4o-mini. The forest plot starts with hallucinated sells per sell proposal, then per trade, followed by hold rate, trade validity and shared-rules validity. Select **Show all metrics** for sell share and the other rows, or switch models to compare results. Hover or focus a row for the arm rates, confidence interval and sample size. The tile sparklines and daily trend use the same trailing five-session average; faint dots show the daily rates.
 
 For hallucinated sells, relative change is `(grounded rate − ungrounded rate) / ungrounded rate`, omitted when the baseline is zero or unavailable. The paired difference and its 95% CI remain in percentage points. A proposal is one first-attempt unit, including holds; a malformed reply counts as one failed unit and an empty list as one hold. Trade-only rates exclude holds. See the [full definitions](./docs/QUANTPILOT_LEAGUE.md#11-evaluation-lab).
-
-**Show all metrics** also checks whether the result is explained by proposing fewer sells. Among gpt-4o-mini sell proposals, the error rate fell from 38/138 (27.54%) to 9/115 (7.83%), even as sells rose from 15.00% to 20.99% of non-hold proposals. Mistral's per-sell interval includes zero.
 
 The validity self-audit shows the effect of applying the same checks to both arms. Expand outcomes, method, the sortable twin table or caveats for details. P&L is descriptive only, with no CI. All results come from the [aggregate snapshot](./frontend/public/data/lab/eval-v3.json), which is tested to exclude news text, prices and ticker rows.
 

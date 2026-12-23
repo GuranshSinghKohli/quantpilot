@@ -3,6 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
 import {
+  HEADLINE_METRIC,
   armRates,
   ciPp,
   count,
@@ -100,7 +101,8 @@ export default function ForestPlot({
           const defined = item.estimate != null;
           const effect = item.excludes_zero;
           const rates = armRates(snapshot, scope.model, item.metric);
-          const relative = item.metric === "action_state_hallucination" ? sellChangeLabel(rates) : null;
+          const isSellRate = item.metric === HEADLINE_METRIC || item.metric === "action_state_hallucination";
+          const relative = isSellRate ? sellChangeLabel(rates) : null;
           const units = rates.reduce((sum, r) => sum + r.groundedUnits + r.ungroundedUnits, 0);
           const tip = (
             <div className="space-y-2" data-testid="forest-tooltip">
@@ -144,6 +146,12 @@ export default function ForestPlot({
               <div className="min-w-0">
                 <p className="text-15 font-medium text-fg">{metricLabel(item.metric)}</p>
                 <p className="mt-0.5 text-14 leading-snug text-muted">{metricDescription(snapshot, item.metric)}</p>
+                {isSellRate && rates.length === 1 && (
+                  <p className="mt-1 text-14 text-muted">
+                    Ungrounded → grounded:{" "}
+                    <span className="num whitespace-nowrap text-fg">{pct(rates[0].ungrounded)} → {pct(rates[0].grounded)}</span>
+                  </p>
+                )}
               </div>
               <Tooltip as="div" content={tip} side="bottom" wrapperClassName="w-full">
                 <div
