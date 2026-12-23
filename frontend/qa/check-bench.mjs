@@ -16,8 +16,22 @@ try {
       : route.abort("connectionrefused");
   });
   page.on("pageerror", (error) => failures.push(error.message));
+  const robots = await (await page.request.get(`${base}/robots.txt`)).text();
+  const sitemap = await (await page.request.get(`${base}/sitemap.xml`)).text();
+  const sitemapUrl = robots.match(/^Sitemap: (.+)$/m)?.[1];
+  assert.ok(sitemapUrl, "robots.txt must link to the sitemap");
+  const entries = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  assert.deepEqual(entries, ["/", "/lab", "/research"].map(route => new URL(route, sitemapUrl).href));
+  const image = await page.request.get(`${base}/eval-lab.png`);
+  assert.equal(image.status(), 200);
+  const png = await image.body();
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
   for (const route of ["/", "/lab", "/research"]) {
     await page.goto(base + route, { waitUntil: "networkidle" });
+    const meta = (field) => page.locator(`meta[property="og:${field}"]`).getAttribute("content");
+    assert.equal(await meta("title"), await page.title());
+    assert.equal(new URL(await meta("url")).href, new URL(route, sitemapUrl).href);
+    assert.equal(await meta("image"), new URL("/eval-lab.png", sitemapUrl).href);
     await page.evaluate(() => document.fonts.ready);
     for (const width of [320, 390, 768, 1024, 1160, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -85,6 +99,12 @@ try {
     console.log(`${route}: 7 widths, both motion settings`);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
+  const missing = await page.goto(`${base}/missing-review-page`, { waitUntil: "networkidle" });
+  assert.equal(missing.status(), 404);
+  await page.getByRole("heading", { name: "Page not found" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Back to Overview" }).getAttribute("href"), "/");
+  assert.equal(await page.getByRole("link", { name: "Open the Eval Lab" }).getAttribute("href"), "/lab");
+  console.log("robots, sitemap, Open Graph preview and branded 404: OK");
   for (const route of [
     "/dashboard",
     "/investigate",

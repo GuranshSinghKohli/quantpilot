@@ -1,22 +1,25 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
+import { siteUrl } from "@/lib/site";
 import "./globals.css";
 
-const sans = Inter({
-  subsets: ["latin"],
+const sans = localFont({
+  src: "../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  weight: "100 900",
   variable: "--font-sans",
   display: "swap",
 });
 
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const mono = localFont({
+  src: "../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
+  weight: "100 800",
   variable: "--font-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
+  metadataBase: siteUrl,
   title: "QuantPilot: research agents and a knowledge-graph grounding eval",
   description:
     "A data and AI systems project: source-backed LangGraph research agents, and a paired experiment testing whether knowledge-graph grounding reduces LLM agent hallucination.",
