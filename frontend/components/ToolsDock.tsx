@@ -27,13 +27,17 @@ export default function ToolsDock({
   onHistorySelect,
   focusRequest = null,
 }: ToolsDockProps) {
-  const [active, setActive] = useState<ToolsTab | null>(null);
+  const [active, setActive] = useState<ToolsTab | null>(focusRequest?.tab ?? null);
+  const [lastRequest, setLastRequest] = useState(focusRequest?.key);
+  if (lastRequest !== focusRequest?.key) {
+    setLastRequest(focusRequest?.key);
+    if (focusRequest) setActive(focusRequest.tab);
+  }
   const rootRef = useRef<HTMLDivElement>(null);
   const lenis = useLenis();
 
   useEffect(() => {
     if (!focusRequest) return;
-    setActive(focusRequest.tab);
     const id = window.setTimeout(() => {
       if (lenis) lenis.scrollTo("#tools-dock", { offset: -24 });
       else

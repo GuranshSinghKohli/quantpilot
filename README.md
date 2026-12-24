@@ -78,7 +78,7 @@ In eval-v3, the arena agents are Python agents calling OpenRouter with structure
 | Research | LangGraph 0.6 coordinates planning, specialist research, claim verification and conflict resolution before assembling the report. |
 | Arena | Python agents call `openai/gpt-4o-mini` and Mistral Small 24B through OpenRouter in eval-v3. Local runs also support Ollama. |
 | Simulation | XNYS calendar (`exchange-calendars`), next-bar fills, deterministic risk engine |
-| API / UI | FastAPI 0.128, Next.js 14 + TypeScript + Tailwind: overview, research page and Eval Lab |
+| API / UI | FastAPI 0.128, Next.js 16 + React 19 + TypeScript + Tailwind: overview, research page and Eval Lab |
 | Infra | Docker Compose profiles, Terraform for an AWS staging layout (`infra/terraform`), Prometheus `/metrics` |
 | Quality | pytest, Hypothesis property tests for money code, GitHub Actions CI |
 
@@ -106,7 +106,7 @@ docs/                    design docs, phase plans and results
 
 ## Quickstart
 
-Requires Python 3.11, [uv](https://github.com/astral-sh/uv), Make, Docker Compose v2+ and Node.js with npm (CI uses Node 20). Start at the repo root. Postgres and Redis use localhost ports 5433 and 6379; the test graph uses 7688 and 7478. Reuse existing healthy project containers instead of launching a second stack on the same ports.
+Requires Python 3.11, [uv](https://github.com/astral-sh/uv), Make, Docker Compose v2+ and Node.js 24 with npm (matching CI and Docker). Start at the repo root. Postgres and Redis use localhost ports 5433 and 6379; the test graph uses 7688 and 7478. Reuse existing healthy project containers instead of launching a second stack on the same ports.
 
 ```bash
 # 1. Environment

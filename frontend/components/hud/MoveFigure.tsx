@@ -18,11 +18,7 @@ export default function MoveFigure({
   const obj = useRef({ value: target });
 
   useEffect(() => {
-    if (movePct == null) return;
-    if (reduced) {
-      setShown(movePct);
-      return;
-    }
+    if (movePct == null || reduced) return;
     obj.current.value = 0;
     const tween = gsap.to(obj.current, {
       value: movePct,
@@ -37,12 +33,13 @@ export default function MoveFigure({
 
   if (movePct == null) return <>{ticker}</>;
 
-  const down = shown < 0;
+  const value = reduced ? movePct : shown;
+  const down = value < 0;
   const sign = down ? "−" : "+";
   return (
     <span className={cn(down ? "text-down" : "text-up")}>
       {ticker} {sign}
-      {Math.abs(shown).toFixed(2)}%
+      {Math.abs(value).toFixed(2)}%
     </span>
   );
 }

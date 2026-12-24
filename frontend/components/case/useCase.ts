@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchInvestigation } from "@/lib/api";
 import { EXAMPLE_CASE, EXAMPLE_CASE_ID } from "@/lib/exampleCase";
 import type { InvestigationDetail } from "@/types";
@@ -12,74 +12,54 @@ const SETTLED = new Set(["complete", "failed", "skipped_market_noise"]);
  * while the pipeline is still working, then stops.
  */
 export function useCase(investigationId: number | null) {
-  const [detail, setDetail] = useState<InvestigationDetail | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const timer = useRef<number | null>(null);
+  const [result, setResult] = useState<{
+    id: number;
+    detail: InvestigationDetail | null;
+    error: string | null;
+  } | null>(null);
+  const example = investigationId === EXAMPLE_CASE_ID;
+  const remoteId = example ? null : investigationId;
+  const current = result?.id === remoteId ? result : null;
 
-  const load = useCallback(
-    async (id: number, quiet = false) => {
-      if (!quiet) setLoading(true);
-      try {
-        const next = await fetchInvestigation(id);
-        setDetail(next);
-        setError(null);
-        return next;
-      } catch {
-        setError("Could not load this case. It may have been deleted.");
+  const load = useCallback((id: number, signal?: AbortSignal) =>
+    fetchInvestigation(id).then(
+      (detail) => {
+        if (!signal?.aborted) setResult({ id, detail, error: null });
+        return detail;
+      },
+      () => {
+        if (!signal?.aborted) setResult((prev) => ({
+          id,
+          detail: prev?.id === id ? prev.detail : null,
+          error: "Could not load this case. It may have been deleted.",
+        }));
         return null;
-      } finally {
-        if (!quiet) setLoading(false);
       }
-    },
-    []
-  );
+    ), []);
 
   useEffect(() => {
-    if (timer.current) window.clearInterval(timer.current);
-    if (investigationId == null) {
-      setDetail(null);
-      setError(null);
-      return;
-    }
-
-    /* The bundled example is already in memory; it never needs fetching. */
-    if (investigationId === EXAMPLE_CASE_ID) {
-      setDetail(EXAMPLE_CASE);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    void load(investigationId).then((next) => {
-      if (cancelled || !next || SETTLED.has(String(next.status))) return;
-      timer.current = window.setInterval(async () => {
-        const polled = await load(investigationId, true);
-        if (polled && SETTLED.has(String(polled.status)) && timer.current) {
-          window.clearInterval(timer.current);
-          timer.current = null;
-        }
+    if (remoteId == null) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    void load(remoteId, controller.signal).then((next) => {
+      if (controller.signal.aborted || !next || SETTLED.has(String(next.status))) return;
+      timer = window.setInterval(async () => {
+        const polled = await load(remoteId, controller.signal);
+        if (polled && SETTLED.has(String(polled.status))) window.clearInterval(timer);
       }, 4000);
     });
 
     return () => {
-      cancelled = true;
-      if (timer.current) {
-        window.clearInterval(timer.current);
-        timer.current = null;
-      }
+      controller.abort();
+      window.clearInterval(timer);
     };
-  }, [investigationId, load]);
+  }, [remoteId, load]);
 
   return {
-    detail,
-    loading,
-    error,
-    reload: useCallback(
-      () => (investigationId == null ? undefined : load(investigationId, true)),
-      [investigationId, load]
-    ),
+    detail: example ? EXAMPLE_CASE : current?.detail ?? null,
+    loading: remoteId != null && !current,
+    error: current?.error ?? null,
+    reload: useCallback(() => remoteId == null ? undefined : load(remoteId), [remoteId, load]),
   };
 }
 

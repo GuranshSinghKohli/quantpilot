@@ -47,12 +47,11 @@ export default function TrendChart({ series, metric }: { series: DailySeries[]; 
   const [playing, setPlaying] = useState(false);
   const current = Math.max(0, Math.min(index, lastIndex));
   useEffect(() => {
-    if (!playing) return;
-    if (current >= lastIndex) {
-      setPlaying(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setIndex(current + 1), 900);
+    if (!playing || current >= lastIndex) return;
+    const timer = window.setTimeout(() => {
+      setIndex(current + 1);
+      if (current + 1 === lastIndex) setPlaying(false);
+    }, 900);
     return () => window.clearTimeout(timer);
   }, [playing, current, lastIndex]);
 

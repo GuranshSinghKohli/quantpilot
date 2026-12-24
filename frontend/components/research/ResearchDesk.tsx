@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, CornerDownLeft, RefreshCw, Search, ServerOff } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AppShell, { SourceChip } from "@/components/shell/AppShell";
 import { SignalField } from "@/components/shell/SignalField";
 import { Badge, type Tone } from "@/components/ui/Badge";
@@ -59,9 +59,9 @@ export default function ResearchDesk({
   const [researchId, setResearchId] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
-  const probe = useCallback(() => {
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
     if (!checkHealth) return;
-    setHealth("checking");
     let active = true;
     checkHealth()
       .then((ok) => active && setHealth(ok ? "online" : "offline"))
@@ -69,9 +69,7 @@ export default function ResearchDesk({
     return () => {
       active = false;
     };
-  }, [checkHealth]);
-
-  useEffect(() => probe(), [probe]);
+  }, [checkHealth, retry]);
 
   useEffect(() => {
     if (!researchId || phase !== "polling") return;
@@ -227,7 +225,10 @@ export default function ResearchDesk({
                 <ArrowRight aria-hidden className="h-4 w-4" />
               </ButtonLink>
               {checkHealth && (
-                <Button onClick={() => probe()}>
+                <Button onClick={() => {
+                  setHealth("checking");
+                  setRetry((n) => n + 1);
+                }}>
                   <RefreshCw aria-hidden className="h-4 w-4" />
                   Check again
                 </Button>

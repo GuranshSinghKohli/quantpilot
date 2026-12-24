@@ -10,7 +10,11 @@ interface SECFilingsPanelProps {
   secOutput?: SECOutput | null;
 }
 
-export default function SECFilingsPanel({
+export default function SECFilingsPanel(props: SECFilingsPanelProps) {
+  return <TickerFilings key={props.ticker} {...props} />;
+}
+
+function TickerFilings({
   ticker,
   secOutput,
 }: SECFilingsPanelProps) {
@@ -20,9 +24,6 @@ export default function SECFilingsPanel({
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-
     fetchFilings(ticker)
       .then((data) => {
         if (!cancelled) setFilings(data);

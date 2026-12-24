@@ -1,7 +1,7 @@
 "use client";
 
 import { Search, Trash2 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import CompanyMark from "@/components/hud/CompanyMark";
 import {
   Bracketed,
@@ -41,30 +41,35 @@ export default function CaseHistory({
   const [searching, setSearching] = useState(false);
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setCases(await fetchInvestigations(20));
-      setError(null);
-    } catch {
-      setError("Could not load past cases.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [loadedKey, setLoadedKey] = useState<number | null>(null);
+  const [resetCount, setResetCount] = useState(0);
+  const loading = loadedKey !== refreshKey;
 
   useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
+    let active = true;
+    fetchInvestigations(20).then(
+      (rows) => {
+        if (!active) return;
+        setCases(rows);
+        setError(null);
+        setLoadedKey(refreshKey);
+      },
+      () => {
+        if (!active) return;
+        setError("Could not load past cases.");
+        setLoadedKey(refreshKey);
+      }
+    );
+    return () => { active = false; };
+  }, [refreshKey, resetCount]);
 
   async function runSearch(e: FormEvent) {
     e.preventDefault();
     const q = query.trim();
     if (!q) {
       setSearchNote(null);
-      void load();
+      setLoadedKey(null);
+      setResetCount((count) => count + 1);
       return;
     }
     setSearching(true);

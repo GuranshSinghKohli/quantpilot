@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 /* A brand mark makes a ticker recognisable before it is read, which is the
@@ -36,14 +36,10 @@ export default function CompanyMark({
   size?: CompanyMarkSize;
   className?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedSymbol, setFailedSymbol] = useState<string | null>(null);
   const s = SIZES[size];
   const symbol = ticker.toUpperCase();
   const watermark = size === "watermark";
-
-  useEffect(() => {
-    setFailed(false);
-  }, [symbol]);
 
   return (
     <span
@@ -56,7 +52,7 @@ export default function CompanyMark({
       )}
       aria-hidden
     >
-      {failed ? (
+      {failedSymbol === symbol ? (
         <span
           className={cn(
             "font-extrabold text-readout",
@@ -73,7 +69,7 @@ export default function CompanyMark({
           alt=""
           loading="lazy"
           decoding="async"
-          onError={() => setFailed(true)}
+          onError={() => setFailedSymbol(symbol)}
           className="h-full w-full object-contain"
         />
       )}

@@ -32,7 +32,11 @@ const SUGGESTIONS = [
   "What did Devil's Advocate challenge?",
 ];
 
-export default function InvestigationChatPanel({
+export default function InvestigationChatPanel(props: InvestigationChatPanelProps) {
+  return <InvestigationChat key={props.investigationId} {...props} />;
+}
+
+function InvestigationChat({
   investigationId,
   ticker,
 }: InvestigationChatPanelProps) {
@@ -42,14 +46,6 @@ export default function InvestigationChatPanel({
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setMessages([]);
-    setDraft("");
-    setError(null);
-    setLoading(false);
-    // Do not autofocus — that scrolls the page away from the search bar.
-  }, [investigationId]);
 
   useEffect(() => {
     // Keep scroll inside the message list only (never scroll the page).
