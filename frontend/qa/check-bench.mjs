@@ -26,8 +26,31 @@ try {
   assert.equal(image.status(), 200);
   const png = await image.body();
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+  // Capture the theme as the body becomes renderable, before React can repair
+  // a wrong server default during hydration. Persist via the real toggle.
+  await page.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.body) return;
+      window.themeAtBody = document.documentElement.dataset.theme;
+      observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
   for (const route of ["/", "/lab", "/research"]) {
+    await page.emulateMedia({ colorScheme: "light" });
     await page.goto(base + route, { waitUntil: "networkidle" });
+    const toggle = page.getByTestId("theme-toggle");
+    for (const theme of ["dark", "light"]) {
+      await toggle.click();
+      assert.equal(await page.evaluate(() => localStorage.getItem("qp-theme")), theme);
+      await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" });
+      await page.reload({ waitUntil: "networkidle" });
+      assert.equal(await page.evaluate(() => window.themeAtBody), theme, `${route}: wrong initial theme`);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
+      assert.equal(await toggle.getAttribute("aria-pressed"), String(theme === "dark"));
+      assert.equal(await toggle.locator("svg:visible").count(), 1);
+    }
+    console.log(`${route}: saved light/dark themes before hydration and after reload`);
     const meta = (field) => page.locator(`meta[property="og:${field}"]`).getAttribute("content");
     assert.equal(await meta("title"), await page.title());
     assert.equal(new URL(await meta("url")).href, new URL(route, sitemapUrl).href);
