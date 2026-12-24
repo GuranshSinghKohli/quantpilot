@@ -1,0 +1,6 @@
+# Dashboard: retrieve_for_investigation forwards the owner_key variable, not a literal key.
+4cf2b4e1eb1ba0aef7f91299e2dd1e8145fdcb8f:backend/app/services/intelligence_dashboard.py:generic-api-key:126
+# Gate: latest_investigation uses owner_key as a database lookup identifier.
+4cf2b4e1eb1ba0aef7f91299e2dd1e8145fdcb8f:backend/app/services/investigation_gate.py:generic-api-key:152
+# Runner: build_summary receives the caller's owner_key identifier, not a credential.
+4cf2b4e1eb1ba0aef7f91299e2dd1e8145fdcb8f:backend/app/services/investigation_runner.py:generic-api-key:436

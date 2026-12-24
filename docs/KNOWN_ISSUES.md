@@ -1,5 +1,16 @@
 # Known issues
 
+## Security
+
+2026-12-23 — A full-history `gitleaks detect` scan of 138 commits reported three
+`generic-api-key` matches, all in `4cf2b4e`. Manual review confirmed all three
+were false positives: `owner_key=owner_key` passes a Python variable, not a
+literal credential. No secrets were confirmed in those findings.
+
+CI scans all fetched history with the [default rules](../.gitleaks.toml).
+Only the [three reviewed fingerprints](../.gitleaksignore) are exempt. The
+same code in a different commit is still checked.
+
 ## League replay: run one batch per experiment at a time
 
 Before resuming, confirm the previous batch has stopped. `recover_interrupted` assumes it is the only writer for those books. It deletes `running` replay claims for the session that own no orders or rationales. A second batch can mistake an active claim for an interrupted one and run the same slot again.

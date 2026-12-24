@@ -1,0 +1,3 @@
+# Exact commit:file:rule:line exceptions belong in .gitleaksignore.
+[extend]
+useDefault = true
